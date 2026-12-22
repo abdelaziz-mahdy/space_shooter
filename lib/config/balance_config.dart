@@ -47,6 +47,7 @@ class BalanceConfig {
   static const double powerUpDropChance = 0.08;
   static const double powerUpDropPerLuck = 0.1;
   static const int bossPowerUpDrops = 2; // Guaranteed drops from a boss
+  static const int maxExtraShieldLayers = 3; // From Shield Cells, above the max
 
   // Healing from kills close to the player
   static const double nearbyKillRadius = 200;
@@ -58,6 +59,7 @@ class BalanceConfig {
 
   // Player hits
   static const double hitInvulnerability = 0.3; // Seconds between two hits
+  static const double buffWarningTime = 1.5; // A buff blinks before it ends
   static const double pushbackShare = 0.15; // Of the screen width
   static const double pushbackDuration = 0.5;
   static const double resurrectionHealth = 0.25; // Of max health
@@ -71,6 +73,28 @@ class BalanceConfig {
   static const double chainDamage = 0.7; // Of the hit that started the chain
   static const double critChainDamage = 0.5;
   static const double explosionDamage = 0.5; // Of the direct hit
+
+  // Shots
+  static const double maxBulletSize = 17;
+  static const double ricochetRange = 260;
+  static const double maxDoubleTapChance = 0.6;
+  static const double doubleTapDelay = 0.08; // Seconds behind the first shot
+  static const double secondWeaponRate = 0.5; // Of its normal fire rate
+
+  // Perks. Damage is a share of the player's damage.
+  static const double executeThreshold = 0.25; // Of the enemy's max health
+  static const double lastStandHealth = 0.15; // Of max health
+  static const double stormInterval = 3; // Seconds between strikes
+  static const double stormRange = 420;
+  static const double stormDamage = 3;
+  static const double shieldBurstRadius = 170;
+  static const double shieldBurstPush = 140; // Pixels
+  static const double chainReactionRadius = 80;
+  static const double chainReactionDelay = 0.12;
+
+  /// A blast that kills sets off the next blast, at most this many in a row.
+  static const int maxChainReactionSteps = 4;
+  static const int maxPendingBlasts = 24;
 
   // Combo
   static const double comboResetTime = 3.0;

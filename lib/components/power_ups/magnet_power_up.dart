@@ -38,7 +38,14 @@ class MagnetPowerUp extends BasePowerUp {
         false,
       )
       ..lineTo(center.dx + radius * 0.7, center.dy - radius);
-    Holo.strokeGlow(canvas, path, color, 3, 5);
+    Holo.drawShape(
+      canvas,
+      path,
+      color: color,
+      strokeWidth: 3.5,
+      fillOpacity: 0,
+      scanlines: false,
+    );
   }
 
   static void init() =>

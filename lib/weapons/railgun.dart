@@ -24,6 +24,9 @@ class Railgun extends Weapon {
   static const double range = 1000;
 
   @override
+  bool get canRicochet => false;
+
+  @override
   void fire(PlayerShip player, Vector2 direction, BaseEnemy target) {
     final game = player.game;
     final from = Weapon.muzzle(player);

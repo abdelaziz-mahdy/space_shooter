@@ -27,6 +27,10 @@ abstract class Buff {
   double get enemyTime => 1.0;
   bool get invulnerable => false;
 
+  /// Draw what marks the ship while this runs. The origin is the ship's
+  /// centre and the canvas stays upright however the ship is turned.
+  void renderOnShip(Canvas canvas, PlayerShip player) {}
+
   void onStart(PlayerShip player) {}
   void onEnd(PlayerShip player) {}
 }

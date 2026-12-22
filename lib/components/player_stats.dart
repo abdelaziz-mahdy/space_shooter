@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import '../config/balance_config.dart';
 
 /// Every number an upgrade can change. Stats with a limit clamp themselves, so
@@ -17,7 +19,10 @@ mixin PlayerStats {
   double damage = 10;
   double damageMultiplier = 1.0;
   double bulletSpeed = 400;
-  double bulletSize = 5.0;
+  double _bulletSize = 5.0;
+  double get bulletSize => _bulletSize;
+  set bulletSize(double value) =>
+      _bulletSize = min(value, BalanceConfig.maxBulletSize);
   double maxHealth = 100;
   double health = 100;
   double magnetRadius = 100;
@@ -52,10 +57,63 @@ mixin PlayerStats {
   set critDamage(double value) =>
       _critDamage = value.clamp(1.0, BalanceConfig.maxCritDamage);
 
+  /// Extra damage share against enemies that are almost dead.
+  double executeBonus = 0;
+
+  /// How often a spent shot flies on to another enemy.
+  int ricochets = 0;
+
+  double _doubleTapChance = 0;
+  double get doubleTapChance => _doubleTapChance;
+  set doubleTapChance(double value) =>
+      _doubleTapChance = value.clamp(0.0, BalanceConfig.maxDoubleTapChance);
+
+  /// Fire rate of the second weapon; 0 while only one weapon fires.
+  double secondWeaponRate = 0;
+
   int _orbitalCount = 0;
   int get orbitalCount => _orbitalCount;
   set orbitalCount(int value) =>
       _orbitalCount = value.clamp(0, BalanceConfig.maxOrbitalDrones);
+
+  // Perks, see `PlayerPerks`
+  bool hasKillRush = false;
+  bool hasLastStand = false;
+
+  /// Lightning strikes each time the storm goes off.
+  int stormStrikes = 0;
+
+  /// Damage of the blast from a lost shield layer; 0 for no blast.
+  double shieldBurstDamage = 0;
+
+  /// Damage of the blast from a destroyed enemy; 0 for no blast.
+  double chainReactionDamage = 0;
+
+  // One weapon only
+  double laserWidth = 1;
+
+  /// Extra damage share of the laser after burning one enemy for a while.
+  double laserFocus = 0;
+  int shotgunPellets = 0;
+
+  /// Extra damage share of the shotgun against a target close by.
+  double pointBlankBonus = 0;
+  int teslaJumps = 0;
+  int teslaForks = 0;
+  double bladeReach = 0;
+
+  /// Seconds a thrown blade saws away at its turning point.
+  double bladeHang = 0;
+  int prismBounces = 0;
+
+  /// Damage share a prism shot gains with each bounce.
+  double prismCharge = 0;
+  double wellRadius = 0;
+
+  /// Extra damage share of the blast that ends a gravity well.
+  double wellCollapse = 0;
+  int mineShards = 0;
+  bool minesFreeze = false;
 
   // Defence
   double healthRegen = 0;

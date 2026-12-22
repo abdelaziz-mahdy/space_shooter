@@ -15,6 +15,7 @@ import '../weapons/weapon_manager.dart';
 import 'base_rendered_component.dart';
 import 'enemies/base_enemy.dart';
 import 'orbital_drone.dart';
+import 'player_perks.dart';
 import 'player_stats.dart';
 
 /// The player's ship: movement, aiming, taking damage and drawing.
@@ -54,6 +55,7 @@ class PlayerShip extends BaseRenderedComponent
 
   final Random _random = Random();
   final WeaponManager weaponManager = WeaponManager();
+  late final PlayerPerks perks = PlayerPerks(this);
 
   /// Upgrade ID to how many times it was taken.
   final Map<String, int> appliedUpgrades = {};
@@ -88,7 +90,7 @@ class PlayerShip extends BaseRenderedComponent
   Future<void> onLoad() async {
     await super.onLoad();
     anchor = Anchor.center;
-    add(weaponManager);
+    addAll([weaponManager, perks]);
     final w = size.x, h = size.y;
     add(
       PolygonHitbox([
@@ -229,10 +231,9 @@ class PlayerShip extends BaseRenderedComponent
     Vector2? pushbackDirection,
     String source = '',
   }) {
-    if (game.isGameOver) return;
+    if (game.isGameOver || game.buffs.invulnerable) return;
     if (pushbackDirection != null) _startPushback(pushbackDirection);
     if (amount <= 0 || isInvulnerable) return;
-    if (game.buffs.invulnerable) return;
     if (game.debugManager?.isInvincible ?? false) return;
 
     _invulnerableFor = BalanceConfig.hitInvulnerability;
@@ -242,11 +243,13 @@ class PlayerShip extends BaseRenderedComponent
       game.effects
         ..word(position, 'BLOCKED', color: Holo.blue)
         ..ring(position, size.x * 1.8, Holo.blue);
+      perks.onShieldLost();
       return;
     }
 
     final taken = amount * (1 - damageReduction);
     if (source.isNotEmpty) lastHitBy = source;
+    if (perks.surviveHit(taken)) return;
     health -= taken;
     game.effects
       ..playerHurt(position, taken)
@@ -256,6 +259,7 @@ class PlayerShip extends BaseRenderedComponent
 
   /// Called for every enemy the player destroys.
   void onKill(BaseEnemy enemy) {
+    perks.onKill(enemy);
     if (nearbyKillHeal > 0 &&
         position.distanceTo(enemy.position) <= BalanceConfig.nearbyKillRadius) {
       heal(nearbyKillHeal + maxHealth * BalanceConfig.nearbyKillHealPercent);
@@ -343,9 +347,18 @@ class PlayerShip extends BaseRenderedComponent
     canvas.save();
     canvas.translate(w / 2, h / 2);
     canvas.rotate(-angle);
+    _renderBuffs(canvas);
     _renderShields(canvas);
     _renderBars(canvas);
     canvas.restore();
+  }
+
+  void _renderBuffs(Canvas canvas) {
+    for (final entry in game.buffs.active) {
+      final isEnding = entry.remaining < BalanceConfig.buffWarningTime;
+      if (isEnding && (entry.remaining * 8).floor().isEven) continue;
+      entry.buff.renderOnShip(canvas, this);
+    }
   }
 
   void _renderShields(Canvas canvas) {

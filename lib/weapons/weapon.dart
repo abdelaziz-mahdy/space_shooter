@@ -33,6 +33,9 @@ abstract class Weapon {
   /// Fire once along [direction] (normalized) at [target].
   void fire(PlayerShip player, Vector2 direction, BaseEnemy target);
 
+  /// False when it fires nothing that can bounce off an enemy.
+  bool get canRicochet => true;
+
   void update(double dt) => _cooldown = max(-dt, _cooldown - dt);
 
   bool get isReady => _cooldown <= 0;

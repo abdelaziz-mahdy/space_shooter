@@ -1,7 +1,11 @@
 import 'dart:math';
 
+import '../buffs/kill_rush_buff.dart';
+import '../buffs/last_stand_buff.dart';
 import '../config/balance_config.dart';
 import 'upgrade.dart';
+
+String _percent(double share) => '${(share * 100).round()}%';
 
 /// Upgrades that work with every weapon.
 final List<Upgrade> generalUpgrades = [
@@ -178,6 +182,25 @@ final List<Upgrade> generalUpgrades = [
     isUseful: (player) => player.projectileCount > 1,
   ),
 
+  Upgrade(
+    id: 'lucky_star',
+    name: 'Lucky Star',
+    icon: '🍀',
+    changes: ['Enemies drop more power-ups', '+5% drop chance'],
+    apply: (player) => player.luck += 0.05 / BalanceConfig.powerUpDropPerLuck,
+    maxStacks: 4,
+  ),
+  Upgrade(
+    id: 'big_shots',
+    name: 'Big Shots',
+    icon: '🎈',
+    changes: ['Bigger shots', '+3 damage'],
+    apply: (player) => player
+      ..bulletSize += 3
+      ..damage += 3,
+    isUseful: (player) => player.bulletSize < BalanceConfig.maxBulletSize,
+  ),
+
   // Rare
   Upgrade(
     id: 'multi_shot',
@@ -225,6 +248,62 @@ final List<Upgrade> generalUpgrades = [
     apply: (player) => player.bleedDamage += 5,
   ),
 
+  Upgrade(
+    id: 'kill_rush',
+    name: 'Kill Rush',
+    icon: '🏃',
+    rarity: UpgradeRarity.rare,
+    changes: [
+      'Kills make you ${_percent(KillRushBuff.boost)} faster for '
+          '${const KillRushBuff().duration.round()}s',
+    ],
+    apply: (player) => player.hasKillRush = true,
+    maxStacks: 1,
+  ),
+  Upgrade(
+    id: 'double_tap',
+    name: 'Double Tap',
+    icon: '✌️',
+    rarity: UpgradeRarity.rare,
+    changes: ['+20% chance to shoot twice'],
+    apply: (player) => player.doubleTapChance += 0.2,
+    isUseful: (player) =>
+        player.doubleTapChance < BalanceConfig.maxDoubleTapChance,
+  ),
+  Upgrade(
+    id: 'ricochet_rounds',
+    name: 'Ricochet Rounds',
+    icon: '🎱',
+    rarity: UpgradeRarity.rare,
+    changes: ['Shots bounce to 1 more enemy'],
+    apply: (player) => player.ricochets += 1,
+    maxStacks: 1,
+    isUseful: (player) => player.weaponManager.currentWeapon.canRicochet,
+  ),
+  Upgrade(
+    id: 'executioner',
+    name: 'Executioner',
+    icon: '🪓',
+    rarity: UpgradeRarity.rare,
+    changes: [
+      '+60% damage to enemies below '
+          '${_percent(BalanceConfig.executeThreshold)} health',
+    ],
+    apply: (player) => player.executeBonus += 0.6,
+    maxStacks: 2,
+  ),
+  Upgrade(
+    id: 'storm_core',
+    name: 'Storm Core',
+    icon: '⛈️',
+    rarity: UpgradeRarity.rare,
+    changes: [
+      '+1 lightning strike every ${BalanceConfig.stormInterval.round()}s',
+    ],
+    apply: (player) => player.stormStrikes += 1,
+    maxStacks: 4,
+  ),
+
   // Epic
   Upgrade(
     id: 'vampiric_aura',
@@ -269,7 +348,51 @@ final List<Upgrade> generalUpgrades = [
     maxStacks: 1,
   ),
 
+  Upgrade(
+    id: 'last_stand',
+    name: 'Last Stand',
+    icon: '🦁',
+    rarity: UpgradeRarity.epic,
+    changes: [
+      'Almost dead? Nothing hurts you for ${LastStandBuff.safeTime.round()}s',
+      'Once per wave',
+    ],
+    apply: (player) => player.hasLastStand = true,
+    maxStacks: 1,
+  ),
+  Upgrade(
+    id: 'shield_burst',
+    name: 'Shield Burst',
+    icon: '🫧',
+    rarity: UpgradeRarity.epic,
+    changes: ['Broken shields blast enemies away', '3x damage'],
+    apply: (player) => player.shieldBurstDamage += 3,
+    maxStacks: 2,
+  ),
+  Upgrade(
+    id: 'chain_reaction',
+    name: 'Chain Reaction',
+    icon: '🧨',
+    rarity: UpgradeRarity.epic,
+    changes: ['Destroyed enemies explode', '1.5x damage'],
+    apply: (player) => player.chainReactionDamage += 1.5,
+    maxStacks: 2,
+  ),
+
   // Legendary
+  Upgrade(
+    id: 'weapon_master',
+    name: 'Weapon Master',
+    icon: '🤹',
+    rarity: UpgradeRarity.legendary,
+    changes: [
+      'Your best spare weapon shoots too',
+      'At ${_percent(BalanceConfig.secondWeaponRate)} speed',
+    ],
+    apply: (player) => player.secondWeaponRate = BalanceConfig.secondWeaponRate,
+    maxStacks: 1,
+    isUseful: (player) => player.weaponManager.spareWeapon != null,
+  ),
   Upgrade(
     id: 'infinity_orbitals',
     name: 'Infinity Orbitals',

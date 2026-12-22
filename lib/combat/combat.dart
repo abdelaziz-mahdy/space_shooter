@@ -1,8 +1,10 @@
 import 'dart:math';
+import 'dart:ui';
 
 import 'package:flame/components.dart';
 
 import '../components/enemies/base_enemy.dart';
+import '../components/enemies/enemy_part.dart';
 import '../components/lightning_effect.dart';
 import '../config/balance_config.dart';
 import '../game/space_shooter_game.dart';
@@ -35,7 +37,10 @@ class Combat {
     if (enemy.isDying) return;
     final player = game.player;
     final isCrit = crit ?? rollCrit(game);
-    final dealt = isCrit ? damage * player.critDamage : damage;
+    var dealt = isCrit ? damage * player.critDamage : damage;
+    if (enemy.health < enemy.maxHealth * BalanceConfig.executeThreshold) {
+      dealt *= 1 + player.executeBonus;
+    }
     final at = enemy.position.clone();
 
     enemy.takeDamage(dealt, isCrit: isCrit);
@@ -100,6 +105,10 @@ class Combat {
     if (path.length > 1) game.world.add(LightningEffect(path));
   }
 
+  /// Whether pulls and shockwaves move [enemy]. Bosses and their parts stay.
+  static bool canMove(BaseEnemy enemy) =>
+      !enemy.isBoss && enemy is! EnemyPart && !enemy.isDying;
+
   /// Damage every enemy within [radius] of [at].
   static void explode(
     SpaceShooterGame game,
@@ -107,15 +116,17 @@ class Combat {
     double radius,
     double damage, {
     BaseEnemy? except,
+    bool crit = false,
+    Color color = Holo.orange,
   }) {
-    game.effects.ring(at, radius, Holo.orange, life: 0.3);
+    game.effects.ring(at, radius, color, life: 0.3);
     for (final enemy in TargetingSystem.findEnemiesInRadius(
       game: game,
       center: at,
       radius: radius,
     )) {
       if (enemy == except) continue;
-      strike(game, enemy, damage, crit: false, spread: false);
+      strike(game, enemy, damage, crit: crit, spread: false);
     }
   }
 }

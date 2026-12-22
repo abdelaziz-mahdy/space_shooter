@@ -8,12 +8,16 @@ import 'base_rendered_component.dart';
 
 /// Jagged lightning through a list of world points; fades out quickly.
 class LightningEffect extends BaseRenderedComponent {
-  LightningEffect(List<Vector2> points, {this.color = Holo.teal})
-    : super(
-        position: points.first.clone(),
-        size: Vector2.zero(),
-        priority: 30,
-      ) {
+  LightningEffect(
+    List<Vector2> points, {
+    this.color = Holo.teal,
+    this.life = 0.2,
+    this.thickness = 2,
+  }) : super(
+         position: points.first.clone(),
+         size: Vector2.zero(),
+         priority: 30,
+       ) {
     final start = points.first;
     _path.moveTo(0, 0);
     for (int i = 1; i < points.length; i++) {
@@ -21,13 +25,14 @@ class LightningEffect extends BaseRenderedComponent {
     }
   }
 
-  static const double _life = 0.2;
   static final Random _random = Random();
   static final Paint _paint = Paint()
     ..style = PaintingStyle.stroke
     ..strokeCap = StrokeCap.round;
 
   final Color color;
+  final double life;
+  final double thickness;
   final Path _path = Path();
   double _age = 0;
 
@@ -52,23 +57,23 @@ class LightningEffect extends BaseRenderedComponent {
   void update(double dt) {
     super.update(dt);
     _age += dt;
-    if (_age >= _life) removeFromParent();
+    if (_age >= life) removeFromParent();
   }
 
   @override
   void renderShape(Canvas canvas) {
-    final fade = (1 - _age / _life).clamp(0.0, 1.0);
+    final fade = (1 - _age / life).clamp(0.0, 1.0);
     canvas.drawPath(
       _path,
       _paint
         ..color = color.withValues(alpha: 0.25 * fade)
-        ..strokeWidth = 8,
+        ..strokeWidth = thickness * 4,
     );
     canvas.drawPath(
       _path,
       _paint
         ..color = Holo.white.withValues(alpha: 0.9 * fade)
-        ..strokeWidth = 2,
+        ..strokeWidth = thickness,
     );
   }
 }

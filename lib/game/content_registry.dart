@@ -26,9 +26,18 @@ import '../components/enemies/weaver_enemy.dart';
 import '../components/power_ups/bomb_power_up.dart';
 import '../components/power_ups/health_power_up.dart';
 import '../components/power_ups/magnet_power_up.dart';
+import '../components/power_ups/overdrive_power_up.dart';
+import '../components/power_ups/phase_cloak_power_up.dart';
+import '../components/power_ups/shield_cell_power_up.dart';
+import '../components/power_ups/stasis_power_up.dart';
+import '../components/power_ups/xp_surge_power_up.dart';
+import '../weapons/arc_blade.dart';
+import '../weapons/gravity_well.dart';
 import '../weapons/laser_beam.dart';
 import '../weapons/missile_launcher.dart';
+import '../weapons/nova_mines.dart';
 import '../weapons/plasma_spreader.dart';
+import '../weapons/prism_bouncer.dart';
 import '../weapons/pulse_cannon.dart';
 import '../weapons/railgun.dart';
 import '../weapons/shotgun_blaster.dart';
@@ -79,9 +88,18 @@ void registerContent() {
   LaserBeam.init();
   ShotgunBlaster.init();
   TeslaCoil.init();
+  ArcBlade.init();
+  PrismBouncer.init();
+  GravityWell.init();
+  NovaMines.init();
 
   // Power-ups
   HealthPowerUp.init();
   BombPowerUp.init();
   MagnetPowerUp.init();
+  ShieldCellPowerUp.init();
+  OverdrivePowerUp.init();
+  StasisPowerUp.init();
+  XpSurgePowerUp.init();
+  PhaseCloakPowerUp.init();
 }

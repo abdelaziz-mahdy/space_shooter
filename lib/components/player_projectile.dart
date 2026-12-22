@@ -5,6 +5,7 @@ import 'package:flame/components.dart';
 
 import '../collision/layered_broadphase.dart';
 import '../combat/combat.dart';
+import '../config/balance_config.dart';
 import '../utils/targeting_system.dart';
 import '../utils/visual_center_mixin.dart';
 import 'base_rendered_component.dart';
@@ -24,6 +25,7 @@ abstract class PlayerProjectile extends BaseRenderedComponent
     required this.speed,
     required super.size,
     this.pierce = 0,
+    this.bounces = 0,
     this.homing = 0,
     this.crit,
     this.maxLifetime = 3.0,
@@ -31,10 +33,16 @@ abstract class PlayerProjectile extends BaseRenderedComponent
 
   static const double homingRange = 400;
 
+  /// [pierce] of a projectile that no enemy can stop.
+  static const int endlessPierce = 1 << 30;
+
   final Vector2 direction;
   final double damage;
   double speed;
   int pierce;
+
+  /// How often this flies on to another enemy after its last hit.
+  int bounces;
 
   /// How hard this turns toward the nearest enemy; 0 flies straight.
   final double homing;
@@ -58,19 +66,22 @@ abstract class PlayerProjectile extends BaseRenderedComponent
   Future<void> onLoad() async {
     await super.onLoad();
     anchor = Anchor.center;
+    bounces += game.player.ricochets;
     await addHitbox();
   }
 
   @override
   void update(double dt) {
     super.update(dt);
-    if (homing > 0) _steer(dt);
+    steer(dt);
     position.addScaled(direction, speed * dt);
     lifetime += dt;
     if (lifetime >= maxLifetime) onExpire();
   }
 
-  void _steer(double dt) {
+  /// Turn toward the nearest enemy that was not hit yet.
+  void steer(double dt) {
+    if (homing <= 0) return;
     final target = TargetingSystem.findNearestEnemy(
       game: game,
       fromPosition: position,
@@ -94,16 +105,46 @@ abstract class PlayerProjectile extends BaseRenderedComponent
   /// Called once for each enemy this touches.
   void onHit(BaseEnemy enemy) => Combat.strike(game, enemy, damage, crit: crit);
 
+  /// Called after turning from [from] toward the next enemy.
+  void onBounce(BaseEnemy from) {}
+
+  BaseEnemy? _nextBounce(Set<BaseEnemy> exclude) =>
+      TargetingSystem.findNearestEnemy(
+        game: game,
+        fromPosition: position,
+        maxRange: BalanceConfig.ricochetRange,
+        exclude: exclude,
+      );
+
+  /// Fly on to a fresh enemy, or back to an earlier one when there is none.
+  bool _bounceOff(BaseEnemy enemy) {
+    if (bounces <= 0) return false;
+    var next = _nextBounce(hitEnemies);
+    if (next == null) {
+      hitEnemies
+        ..clear()
+        ..add(enemy);
+      next = _nextBounce(hitEnemies);
+    }
+    if (next == null) return false;
+    bounces--;
+    lifetime = 0;
+    direction
+      ..setFrom(next.position - position)
+      ..normalize();
+    onBounce(enemy);
+    return true;
+  }
+
+  // Not onCollisionStart: after a bounce or a turn, an enemy this already
+  // overlaps has to count again.
   @override
-  void onCollisionStart(
-    Set<Vector2> intersectionPoints,
-    PositionComponent other,
-  ) {
-    super.onCollisionStart(intersectionPoints, other);
+  void onCollision(Set<Vector2> intersectionPoints, PositionComponent other) {
+    super.onCollision(intersectionPoints, other);
     if (other is! BaseEnemy || other.isDying || isRemoving) return;
     if (!hitEnemies.add(other)) return;
     game.audioManager.playHit();
     onHit(other);
-    if (pierce-- <= 0) removeFromParent();
+    if (pierce-- <= 0 && !_bounceOff(other)) removeFromParent();
   }
 }

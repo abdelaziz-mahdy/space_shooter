@@ -48,6 +48,6 @@ class HealthPowerUp extends BasePowerUp {
   static void init() => PowerUpFactory.register(
     ID,
     (at) => HealthPowerUp(position: at),
-    weight: 1.4,
+    weight: 2.4,
   );
 }
