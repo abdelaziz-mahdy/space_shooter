@@ -361,6 +361,8 @@ class _GlyphAtlas {
           text: String.fromCharCode(code),
           style: TextStyle(
             fontSize: fontSize,
+            // Named so that headless screenshots use the loaded font as well.
+            fontFamily: 'Roboto',
             fontWeight: FontWeight.bold,
             foreground: foreground,
           ),

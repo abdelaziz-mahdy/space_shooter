@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:ui';
 
 import 'package:flame/collisions.dart';
@@ -30,6 +31,10 @@ abstract class BaseRenderedComponent extends PositionComponent
   /// How far past the screen edge this component may still draw something.
   /// Return [double.infinity] for components that draw far from [position].
   double get cullMargin => 80;
+
+  /// How far the drawing reaches from its middle, glows included. The codex
+  /// uses it to fit the whole picture into a frame.
+  double get drawnRadius => max(size.x, size.y) / 2 + 18;
 
   bool get isOnScreen {
     final camera = game.camera.viewfinder.position;

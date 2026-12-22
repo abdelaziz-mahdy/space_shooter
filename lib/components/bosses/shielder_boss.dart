@@ -107,6 +107,9 @@ class ShielderBoss extends Boss {
   }
 
   @override
+  double get drawnRadius => radius + 40;
+
+  @override
   void renderShape(Canvas canvas) {
     drawReticle(canvas);
     drawBody(canvas, ID, () => Holo.polygonPath(size, 12), strokeWidth: 2);

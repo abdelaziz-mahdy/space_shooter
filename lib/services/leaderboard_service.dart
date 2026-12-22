@@ -207,7 +207,7 @@ class LeaderboardService {
       return LeaderboardResult(
         success: false,
         entries: [],
-        error: 'Network error: $e',
+        error: 'Could not reach the leaderboard',
       );
     }
   }
@@ -244,7 +244,7 @@ class LeaderboardService {
       }
 
       // Parse error message from response
-      String errorMsg = 'Failed to submit score';
+      String errorMsg = 'Could not send it. Try again in a moment.';
       try {
         final json = jsonDecode(response.body) as Map<String, dynamic>;
         errorMsg = json['error'] as String? ?? errorMsg;
@@ -253,7 +253,10 @@ class LeaderboardService {
       return SubmitResult(success: false, error: errorMsg);
     } catch (e) {
       GameLogger.debug('Error submitting score: $e', tag: 'LeaderboardService');
-      return SubmitResult(success: false, error: 'Network error: $e');
+      return SubmitResult(
+        success: false,
+        error: 'Could not send it. Check your connection and try again.',
+      );
     }
   }
 

@@ -1,97 +1,73 @@
-import 'dart:ui' hide TextStyle;
+import 'dart:ui';
+
 import 'package:flame/components.dart';
 import 'package:flame/events.dart';
-import 'package:flutter/material.dart';
-import '../game/space_shooter_game.dart';
 
+import '../game/space_shooter_game.dart';
+import '../rendering/holographic.dart';
+
+/// Steer by dragging anywhere: the stick appears under the finger.
 class TouchJoystick extends PositionComponent
     with DragCallbacks, HasGameReference<SpaceShooterGame> {
-  Vector2? touchStartPosition; // World position where touch started
-  Vector2? currentTouchOffset;
-  final double maxOffset = 80.0; // Maximum drag distance
-  bool isDragging = false;
+  /// How far the thumb moves for full speed.
+  static const double _reach = 80;
+  static const double _thumbRadius = 25;
 
-  TouchJoystick() : super(anchor: Anchor.topLeft);
+  static final Paint _rimPaint = Paint()
+    ..color = Holo.white.withValues(alpha: 0.27)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 3;
+  static final Paint _thumbPaint = Paint()
+    ..color = Holo.white.withValues(alpha: 0.5);
+
+  Vector2? _start;
+  final Vector2 _offset = Vector2.zero();
+
+  /// The finger that steers; others are ignored.
+  int? _pointer;
 
   @override
-  Future<void> onLoad() async {
-    await super.onLoad();
-    // Cover entire viewport to capture touches anywhere
-    size = game.camera.viewport.size.clone();
-    position = Vector2.zero();
-  }
-
-  @override
-  void update(double dt) {
-    super.update(dt);
-    // Keep size synced with viewport
-    size = game.camera.viewport.size.clone();
+  void onGameResize(Vector2 size) {
+    super.onGameResize(size);
+    this.size = game.camera.viewport.size;
   }
 
   @override
   void onDragStart(DragStartEvent event) {
     super.onDragStart(event);
-    // Store the world position where touch started
-    touchStartPosition = event.localPosition.clone();
-    currentTouchOffset = Vector2.zero();
-    isDragging = true;
-    game.player.handleTouchStart(touchStartPosition!);
+    if (_pointer != null || game.isPaused) return;
+    _pointer = event.pointerId;
+    _start = event.localPosition.clone();
+    _offset.setZero();
+    game.player.handleTouchStart(_start!);
   }
 
   @override
   void onDragUpdate(DragUpdateEvent event) {
-    if (touchStartPosition != null && isDragging) {
-      // Calculate offset from start position
-      var offset = event.localEndPosition - touchStartPosition!;
-
-      // Clamp offset to max radius
-      if (offset.length > maxOffset) {
-        offset = offset.normalized() * maxOffset;
-      }
-
-      currentTouchOffset = offset;
-      game.player.handleTouchMove(touchStartPosition! + offset);
-    }
+    final start = _start;
+    if (start == null || event.pointerId != _pointer) return;
+    _offset
+      ..setFrom(event.localEndPosition)
+      ..sub(start)
+      ..clampLength(0, _reach);
+    game.player.handleTouchMove(start + _offset);
   }
 
   @override
   void onDragEnd(DragEndEvent event) {
     super.onDragEnd(event);
-    touchStartPosition = null;
-    currentTouchOffset = null;
-    isDragging = false;
+    if (event.pointerId != _pointer) return;
+    _pointer = null;
+    _start = null;
     game.player.handleTouchEnd();
   }
 
   @override
   void render(Canvas canvas) {
-    super.render(canvas);
-
-    // Only render joystick when actively dragging
-    if (isDragging && touchStartPosition != null) {
-      // Draw outer circle at touch start position
-      final outerPaint = Paint()
-        ..color = const Color(0x44FFFFFF)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3;
-
-      canvas.drawCircle(touchStartPosition!.toOffset(), maxOffset, outerPaint);
-
-      // Draw inner stick/thumb
-      final thumbPosition =
-          touchStartPosition! + (currentTouchOffset ?? Vector2.zero());
-      final innerPaint = Paint()
-        ..color = const Color(0x88FFFFFF)
-        ..style = PaintingStyle.fill;
-
-      canvas.drawCircle(thumbPosition.toOffset(), 25, innerPaint);
-
-      // Draw center dot
-      final centerPaint = Paint()
-        ..color = const Color(0x66FFFFFF)
-        ..style = PaintingStyle.fill;
-
-      canvas.drawCircle(touchStartPosition!.toOffset(), 8, centerPaint);
-    }
+    final start = _start?.toOffset();
+    if (start == null) return;
+    canvas
+      ..drawCircle(start, _reach, _rimPaint)
+      ..drawCircle(start + _offset.toOffset(), _thumbRadius, _thumbPaint);
   }
 }

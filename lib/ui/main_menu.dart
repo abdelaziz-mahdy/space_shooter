@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
-import '../managers/audio_manager.dart';
-import '../services/version_service.dart';
+
 import '../models/changelog.dart';
-import 'leaderboard_screen.dart';
-import 'changelog_dialog.dart';
+import '../services/score_service.dart';
+import '../services/version_service.dart';
 import '../utils/game_logger.dart';
+import 'changelog_dialog.dart';
+import 'game_theme.dart';
+import 'widgets/space_backdrop.dart';
 
 class MainMenu extends StatefulWidget {
   const MainMenu({super.key});
@@ -14,161 +16,136 @@ class MainMenu extends StatefulWidget {
 }
 
 class _MainMenuState extends State<MainMenu> {
+  String? _version;
+  int? _best;
+
   @override
   void initState() {
     super.initState();
     _checkForUpdates();
+    _loadBest();
   }
 
-  /// Check if app has been updated and show changelog if needed
+  /// Show what changed the first time a new version runs.
   Future<void> _checkForUpdates() async {
     try {
-      final versionService = await VersionService.create();
+      final versions = await VersionService.create();
+      if (mounted) setState(() => _version = versions.getCurrentVersion());
 
-      // Check if there's a new version
-      if (versionService.hasNewVersion()) {
-        final lastSeenVersion = versionService.getLastSeenVersion()!;
-        final changelogs = await ChangelogRepository.getChangelogsSince(
-          lastSeenVersion,
+      if (versions.hasNewVersion()) {
+        final news = await ChangelogRepository.getChangelogsSince(
+          versions.getLastSeenVersion()!,
         );
-
-        if (changelogs.isNotEmpty && mounted) {
-          // Show changelog dialog after a short delay (let UI settle)
-          await Future.delayed(const Duration(milliseconds: 500));
-
-          if (mounted) {
-            await ChangelogDialog.show(context, changelogs);
-          }
+        if (mounted && news.isNotEmpty) {
+          await ChangelogDialog.show(context, news);
         }
       }
-
-      // Mark current version as seen
-      await versionService.markCurrentVersionAsSeen();
-
-      // Mark app as launched
-      if (versionService.isFirstLaunch()) {
-        await versionService.markAsLaunched();
-      }
+      await versions.markCurrentVersionAsSeen();
+      if (versions.isFirstLaunch()) await versions.markAsLaunched();
     } catch (e) {
       GameLogger.debug('Error checking for updates: $e', tag: 'MainMenu');
     }
   }
 
-  void _startGame(BuildContext context) {
-    AudioManager().playButtonClick();
-    Navigator.of(context).pushReplacementNamed('/game');
+  Future<void> _loadBest() async {
+    final scores = ScoreService();
+    await scores.loadScores();
+    if (mounted) setState(() => _best = scores.getBestScore()?.score);
   }
 
-  void _openLeaderboard(BuildContext context) {
-    AudioManager().playButtonClick();
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (context) => const LeaderboardScreen()));
+  Future<void> _showChangelog() async {
+    final all = await ChangelogRepository.loadChangelogs();
+    if (mounted) await ChangelogDialog.show(context, all);
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFF000033), Color(0xFF000000)],
-          ),
+  Widget build(BuildContext context) => Scaffold(
+    body: SpaceBackdrop(
+      child: SafeArea(
+        minimum: const EdgeInsets.all(24),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isShort = constraints.maxHeight < shortHeight;
+            final title = _title(isShort: isShort);
+            final actions = ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: _actions(),
+            );
+            return Center(
+              child: SingleChildScrollView(
+                child: isShort
+                    ? Row(
+                        spacing: 32,
+                        children: [
+                          Expanded(child: title),
+                          Expanded(child: Center(child: actions)),
+                        ],
+                      )
+                    : Column(spacing: 56, children: [title, actions]),
+              ),
+            );
+          },
         ),
-        child: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              // Calculate responsive scale based on screen height
-              final scale = (constraints.maxHeight / 800).clamp(0.5, 1.2);
-              final titleSize = 72.0 * scale;
-              final subtitleSize = 20.0 * scale;
-              final buttonTextSize = 32.0 * scale;
-              final secondaryButtonSize = 20.0 * scale;
+      ),
+    ),
+  );
 
-              return Center(
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      // Title
-                      Text(
-                        'SPACE SHOOTER',
-                        style: TextStyle(
-                          fontSize: titleSize,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                          shadows: const [
-                            Shadow(color: Color(0xFF00FFFF), blurRadius: 20),
-                          ],
-                        ),
-                      ),
-                      SizedBox(height: 20 * scale),
-                      Text(
-                        '⚡ Survive • Upgrade • Dominate ⚡',
-                        style: TextStyle(
-                          fontSize: subtitleSize,
-                          color: const Color(0xFF00FFFF),
-                          letterSpacing: 2 * scale,
-                        ),
-                      ),
-                      SizedBox(height: 80 * scale),
-
-                      // Play Button
-                      ElevatedButton(
-                        onPressed: () => _startGame(context),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF00FFFF),
-                          foregroundColor: Colors.black,
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 80 * scale,
-                            vertical: 20 * scale,
-                          ),
-                          textStyle: TextStyle(
-                            fontSize: buttonTextSize,
-                            fontWeight: FontWeight.bold,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(30 * scale),
-                          ),
-                        ),
-                        child: const Text('PLAY'),
-                      ),
-                      SizedBox(height: 24 * scale),
-
-                      // Leaderboard Button
-                      OutlinedButton.icon(
-                        onPressed: () => _openLeaderboard(context),
-                        icon: Icon(Icons.emoji_events, size: 24 * scale),
-                        label: const Text('LEADERBOARD'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFFFFD700),
-                          side: BorderSide(
-                            color: const Color(0xFFFFD700),
-                            width: 2 * scale,
-                          ),
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 40 * scale,
-                            vertical: 16 * scale,
-                          ),
-                          textStyle: TextStyle(
-                            fontSize: secondaryButtonSize,
-                            fontWeight: FontWeight.bold,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(20 * scale),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
+  Widget _title({required bool isShort}) => Column(
+    children: [
+      FittedBox(
+        child: Text(
+          'SPACE\nSHOOTER',
+          textAlign: TextAlign.center,
+          style: UiText.hero.copyWith(
+            fontSize: isShort ? 52 : 72,
+            height: 1,
+            letterSpacing: 6,
+            shadows: const [Shadow(color: UiColors.accent, blurRadius: 28)],
           ),
         ),
       ),
-    );
-  }
+      if (_best case final best?) ...[
+        const SizedBox(height: 20),
+        Text(
+          'Best score $best',
+          style: UiText.heading.copyWith(color: UiColors.gold),
+        ),
+      ],
+    ],
+  );
+
+  Widget _actions() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      FilledButton(
+        autofocus: true,
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(64)),
+        onPressed: withClick(
+          () => Navigator.of(context).pushReplacementNamed('/game'),
+        ),
+        child: const Text('Play', style: UiText.title),
+      ),
+      const SizedBox(height: 12),
+      _link(Icons.emoji_events_outlined, 'Leaderboard', '/leaderboard'),
+      const SizedBox(height: 12),
+      _link(Icons.menu_book_outlined, 'Codex', '/codex'),
+      const SizedBox(height: 12),
+      TextButton(
+        onPressed: withClick(_showChangelog),
+        child: Text(
+          _version == null ? "What's new" : "What's new in $_version",
+        ),
+      ),
+    ],
+  );
+
+  Widget _link(IconData icon, String label, String route) =>
+      OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          backgroundColor: UiColors.surface.withValues(alpha: 0.7),
+        ),
+        onPressed: withClick(() => Navigator.of(context).pushNamed(route)),
+        icon: Icon(icon),
+        label: Text(label),
+      );
 }

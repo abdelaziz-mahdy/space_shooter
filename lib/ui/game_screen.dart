@@ -1,271 +1,172 @@
 import 'package:flame/game.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../game/space_shooter_game.dart';
-import 'flutter_hud.dart';
-import 'flutter_upgrade_dialog.dart';
-import 'flutter_game_over_screen.dart';
-import 'combo_meter.dart';
-import 'stats_panel.dart';
-import 'settings_dialog.dart';
-import 'testing_ground_overlay.dart';
 
+import '../game/space_shooter_game.dart';
+import 'game_over_screen.dart';
+import 'game_theme.dart';
+import 'hud.dart';
+import 'pause_menu.dart';
+import 'stats_panel.dart';
+import 'testing_ground_overlay.dart';
+import 'upgrade_dialog.dart';
+
+/// The game with its HUD and at most one overlay on top.
 class GameScreen extends StatefulWidget {
-  const GameScreen({super.key});
+  const GameScreen({super.key, this.game});
+
+  /// For tests; normally the screen creates its own game.
+  @visibleForTesting
+  final SpaceShooterGame? game;
 
   @override
   State<GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends State<GameScreen>
-    with SingleTickerProviderStateMixin {
-  late SpaceShooterGame game;
-  bool _showUpgradeDialog = false;
-  bool _showGameOver = false;
-  bool _showStatsPanel = false;
-  bool _showSettingsDialog = false;
-  late AnimationController _uiUpdateController;
+class _GameScreenState extends State<GameScreen> {
+  late final SpaceShooterGame game = widget.game ?? SpaceShooterGame();
+  final FocusNode _gameFocus = FocusNode(debugLabel: 'game');
+
+  /// Builds what is on top of the game right now; null while playing.
+  Widget Function()? _overlay;
 
   @override
   void initState() {
     super.initState();
-    game = SpaceShooterGame();
-
-    // Create a ticker to rebuild UI for boss health bar, combo meter, and loading state
-    _uiUpdateController = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 1),
-    )..repeat();
-
-    _uiUpdateController.addListener(() {
-      if (mounted) {
-        setState(() {});
-      }
-    });
-
-    // Set up callbacks for UI state changes
-    game.onShowUpgrade = () {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          setState(() {
-            _showUpgradeDialog = true;
-          });
-        }
-      });
-    };
-
-    game.onHideUpgrade = () {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          setState(() {
-            _showUpgradeDialog = false;
-          });
-        }
-      });
-    };
-
-    game.onShowGameOver = () {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          setState(() {
-            _showGameOver = true;
-          });
-        }
-      });
-    };
-
-    game.onReturnToMenu = _returnToMainMenu;
+    game
+      ..onShowUpgrade = (() => _show(_upgrades))
+      ..onShowGameOver = (() => _show(_gameOver));
   }
 
   @override
   void dispose() {
-    _uiUpdateController.dispose();
+    game
+      ..onShowUpgrade = null
+      ..onShowGameOver = null;
+    if (game.hasLoaded) game.audioManager.stopMusic();
+    _gameFocus.dispose();
     super.dispose();
   }
 
-  void _toggleStatsPanel() {
-    setState(() {
-      _showStatsPanel = !_showStatsPanel;
-
-      // Pause/resume game engine when stats panel is toggled
-      if (_showStatsPanel) {
-        game.pauseEngine();
-        game.isPaused = true;
-        game.enemyManager.stopSpawning();
-      } else {
-        game.resumeEngine();
-        game.isPaused = false;
-        game.enemyManager.startSpawning();
-      }
-    });
+  void _show(Widget Function() overlay) {
+    if (mounted) setState(() => _overlay = overlay);
   }
 
-  void _toggleSettingsDialog() {
-    setState(() {
-      _showSettingsDialog = !_showSettingsDialog;
-
-      // Pause/resume game engine when settings dialog is toggled
-      if (_showSettingsDialog) {
-        game.pauseEngine();
-        game.isPaused = true;
-        game.enemyManager.stopSpawning();
-      } else {
-        game.resumeEngine();
-        game.isPaused = false;
-        game.enemyManager.resumeSpawning(); // Resume without starting new wave
-      }
-    });
+  void _pause() {
+    if (!game.hasLoaded || _overlay != null) return;
+    game.pause();
+    _show(_pauseMenu);
   }
 
-  void _openStatsFromSettings() {
-    setState(() {
-      _showSettingsDialog = false;
-      _showStatsPanel = true;
-      // Game remains paused
-    });
+  void _openStats() {
+    if (!game.hasLoaded || _overlay != null) return;
+    game.pause();
+    _show(() => _stats(onClose: _resume));
   }
 
-  void _toggleAudioMute(bool muted) async {
-    setState(() {
-      game.isAudioMuted = muted;
-    });
-
-    // Toggle the AudioManager mute state
-    if (muted != game.audioManager.isMuted) {
-      await game.audioManager.toggleMute();
-    }
+  void _resume() {
+    setState(() => _overlay = null);
+    _gameFocus.requestFocus();
+    // May open the next level-up straight away.
+    game.resume();
   }
 
-  void _returnToMainMenu() {
-    // Close settings dialog if open
-    if (_showSettingsDialog) {
-      setState(() {
-        _showSettingsDialog = false;
-      });
-    }
-
-    // Navigate back to main menu, replacing the current route
-    Navigator.of(context).pushReplacementNamed('/');
-  }
-
-  void _surrender() {
-    // Close settings dialog
-    setState(() {
-      _showSettingsDialog = false;
-    });
-
-    // Trigger game over
-    game.gameOver();
-  }
-
-  void _restartGame() {
-    setState(() {
-      _showGameOver = false;
-    });
+  void _restart() {
+    setState(() => _overlay = null);
+    _gameFocus.requestFocus();
     game.restart();
   }
 
+  void _mainMenu() => Navigator.of(context).pushReplacementNamed('/');
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || !game.hasLoaded) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (_overlay != null) {
+      final canClose = _overlay != _upgrades && _overlay != _gameOver;
+      if (key != LogicalKeyboardKey.escape || !canClose) {
+        return KeyEventResult.ignored;
+      }
+      _resume();
+    } else if (key == LogicalKeyboardKey.escape ||
+        key == LogicalKeyboardKey.keyP) {
+      _pause();
+    } else if (key == LogicalKeyboardKey.tab) {
+      _openStats();
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  Widget _upgrades() => UpgradeDialog(
+    // A new level needs a new set of cards.
+    key: ValueKey(game.levelManager.currentLevel),
+    game: game,
+    onPicked: _resume,
+  );
+
+  Widget _pauseMenu() => PauseMenu(
+    onResume: _resume,
+    onViewStats: () => _show(() => _stats(onClose: () => _show(_pauseMenu))),
+    onSurrender: game.gameOver,
+    onMainMenu: _mainMenu,
+  );
+
+  Widget _stats({required VoidCallback onClose}) =>
+      StatsPanel(game: game, onClose: onClose);
+
+  Widget _gameOver() =>
+      GameOverScreen(game: game, onRestart: _restart, onMainMenu: _mainMenu);
+
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
+  Widget build(BuildContext context) => PopScope(
+    // Back pauses first, so a stray swipe can't throw a run away.
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) _pause();
+    },
+    child: Scaffold(
+      resizeToAvoidBottomInset: true,
       body: Focus(
-        autofocus: true,
-        onKeyEvent: (node, event) {
-          // Toggle stats panel with TAB key
-          if (event is KeyDownEvent &&
-              event.logicalKey == LogicalKeyboardKey.tab) {
-            _toggleStatsPanel();
-            return KeyEventResult.handled;
-          }
-          // Let other keys pass through to the game
-          return KeyEventResult.ignored;
-        },
+        canRequestFocus: false,
+        onKeyEvent: _onKey,
         child: Stack(
+          fit: StackFit.expand,
           children: [
-            // The Flame game
-            GameWidget(game: game),
-
-            // Loading indicator (shows until game is loaded)
-            if (!game.hasLoaded)
-              Container(
-                color: Colors.black,
-                child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const CircularProgressIndicator(
-                        valueColor: AlwaysStoppedAnimation<Color>(
-                          Color(0xFF00FFFF),
-                        ),
-                        strokeWidth: 4,
-                      ),
-                      const SizedBox(height: 24),
-                      Text(
-                        'LOADING...',
-                        style: TextStyle(
-                          color: const Color(0xFF00FFFF),
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 4,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-            // Combo Meter (shows during gameplay) - BEFORE HUD so it's behind
-            if (!_showGameOver && !_showUpgradeDialog && game.hasLoaded)
-              ComboMeter(game: game),
-
-            // HUD overlay (always visible during gameplay) - AFTER ComboMeter so it's on top
-            if (!_showGameOver && game.hasLoaded)
-              FlutterHUD(game: game, onSettingsPressed: _toggleSettingsDialog),
-
-            // Testing Ground overlay (debug/testing menu)
-            if (!_showGameOver && !_showUpgradeDialog && game.hasLoaded)
-              TestingGroundOverlay(game: game),
-
-            // Stats Panel (toggleable with TAB key or from settings)
-            if (!_showGameOver &&
-                !_showUpgradeDialog &&
-                !_showSettingsDialog &&
-                game.hasLoaded)
-              StatsPanel(
-                game: game,
-                isVisible: _showStatsPanel,
-                onClose: _toggleStatsPanel,
-              ),
-
-            // Settings Dialog
-            if (!_showGameOver &&
-                !_showUpgradeDialog &&
-                _showSettingsDialog &&
-                game.hasLoaded)
-              SettingsDialog(
-                game: game,
-                onClose: _toggleSettingsDialog,
-                onBackToMenu: _returnToMainMenu,
-                onViewStats: _openStatsFromSettings,
-                onSurrender: _surrender,
-                isAudioMuted: game.audioManager.isMuted,
-                onAudioMuteChanged: _toggleAudioMute,
-              ),
-
-            // Upgrade selection dialog
-            if (_showUpgradeDialog && game.hasLoaded)
-              FlutterUpgradeDialog(game: game),
-
-            // Game over screen
-            if (_showGameOver && game.hasLoaded)
-              FlutterGameOverScreen(
-                game: game,
-                onRestart: _restartGame,
-                onMainMenu: _returnToMainMenu,
-              ),
+            GameWidget(game: game, focusNode: _gameFocus),
+            ValueListenableBuilder(
+              valueListenable: game.runReady,
+              builder: (context, isReady, _) =>
+                  isReady ? _hud() : const _Loading(),
+            ),
+            if (_overlay case final overlay?) overlay(),
           ],
         ),
       ),
-    );
-  }
+    ),
+  );
+
+  Widget _hud() => Stack(
+    fit: StackFit.expand,
+    children: [
+      GameHud(game: game, onPause: _pause),
+      if (kDebugMode && _overlay == null) TestingGroundOverlay(game: game),
+    ],
+  );
+}
+
+class _Loading extends StatelessWidget {
+  const _Loading();
+
+  @override
+  Widget build(BuildContext context) => const ColoredBox(
+    color: UiColors.background,
+    child: Center(
+      child: CircularProgressIndicator(semanticsLabel: 'Loading the game'),
+    ),
+  );
 }

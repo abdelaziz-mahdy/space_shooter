@@ -60,16 +60,16 @@ class Sector {
   static Sector forWave(int wave) => all[indexForWave(wave)];
 }
 
-/// Endless parallax background: a tinted nebula and three depths of stars.
+/// Draws an endless sky: a tinted nebula and three depths of stars. The game
+/// and the menus share it.
 ///
 /// Every layer is one repeating tile, so an infinite sky costs a handful of
 /// draw calls instead of one component per star.
-class StarField extends Component with HasGameReference<SpaceShooterGame> {
-  StarField() : super(priority: -100);
+class Sky {
+  Sky._();
 
   static const double _tile = 900;
   static const double _nebulaTile = 1400;
-  static const double _fadeSeconds = 2.5;
 
   static final List<_StarLayer> _layers = [
     _StarLayer(seed: 11, count: 90, parallax: 0.25, size: 1.1, alpha: 0.45),
@@ -78,45 +78,35 @@ class StarField extends Component with HasGameReference<SpaceShooterGame> {
   ];
   static final Map<int, Image> _nebulas = {};
 
-  final Paint _paint = Paint()
+  static final Paint _paint = Paint()
     ..strokeCap = StrokeCap.round
     ..style = PaintingStyle.stroke;
-  final Paint _nebulaPaint = Paint()..filterQuality = FilterQuality.low;
+  static final Paint _nebulaPaint = Paint()..filterQuality = FilterQuality.low;
 
-  double _time = 0;
-  int _sector = 0;
-  int _previousSector = 0;
-  double _fade = 1;
-
-  @override
-  void update(double dt) {
-    _time += dt;
-    final next = Sector.indexForWave(game.enemyManager.currentWave);
-    if (next != _sector) {
-      _previousSector = _sector;
-      _sector = next;
-      _fade = 0;
-    }
-    if (_fade < 1) _fade = min(1, _fade + dt / _fadeSeconds);
+  /// Fill [view], in world coordinates, as seen from [camera].
+  static void nebula(
+    Canvas canvas,
+    Rect view,
+    Offset camera,
+    int sector, {
+    double opacity = 1,
+  }) {
+    final image = _nebulas[sector] ??= _paintNebula(Sector.all[sector], sector);
+    _nebulaPaint.color = Color.fromRGBO(255, 255, 255, opacity);
+    _tiled(canvas, view, camera, _nebulaTile, 0.12, () {
+      canvas.drawImageRect(
+        image,
+        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+        const Rect.fromLTWH(0, 0, _nebulaTile + 1, _nebulaTile + 1),
+        _nebulaPaint,
+      );
+    });
   }
 
-  @override
-  void render(Canvas canvas) {
-    final camera = game.camera.viewfinder.position;
-    final half = game.size / 2;
-    final view = Rect.fromLTRB(
-      camera.x - half.x - 40,
-      camera.y - half.y - 40,
-      camera.x + half.x + 40,
-      camera.y + half.y + 40,
-    );
-
-    if (_fade < 1) _drawNebula(canvas, view, camera, _previousSector, 1);
-    _drawNebula(canvas, view, camera, _sector, _fade);
-
+  static void stars(Canvas canvas, Rect view, Offset camera, double time) {
     for (int i = 0; i < _layers.length; i++) {
       final layer = _layers[i];
-      final twinkle = 0.85 + 0.15 * sin(_time * (0.8 + i * 0.5));
+      final twinkle = 0.85 + 0.15 * sin(time * (0.8 + i * 0.5));
       _paint
         ..color = Color.fromRGBO(226, 240, 255, layer.alpha * twinkle)
         ..strokeWidth = layer.size;
@@ -131,36 +121,17 @@ class StarField extends Component with HasGameReference<SpaceShooterGame> {
     }
   }
 
-  void _drawNebula(
-    Canvas canvas,
-    Rect view,
-    Vector2 camera,
-    int sector,
-    double opacity,
-  ) {
-    final image = _nebulas[sector] ??= _paintNebula(Sector.all[sector], sector);
-    _nebulaPaint.color = Color.fromRGBO(255, 255, 255, opacity);
-    _tiled(canvas, view, camera, _nebulaTile, 0.12, () {
-      canvas.drawImageRect(
-        image,
-        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
-        const Rect.fromLTWH(0, 0, _nebulaTile + 1, _nebulaTile + 1),
-        _nebulaPaint,
-      );
-    });
-  }
-
   /// Repeat [draw] over every tile that touches [view].
-  void _tiled(
+  static void _tiled(
     Canvas canvas,
     Rect view,
-    Vector2 camera,
+    Offset camera,
     double tile,
     double parallax,
     void Function() draw,
   ) {
-    final shiftX = camera.x * (1 - parallax);
-    final shiftY = camera.y * (1 - parallax);
+    final shiftX = camera.dx * (1 - parallax);
+    final shiftY = camera.dy * (1 - parallax);
     final startX = ((view.left - shiftX) / tile).floor() * tile + shiftX;
     final startY = ((view.top - shiftY) / tile).floor() * tile + shiftY;
     for (double x = startX; x < view.right; x += tile) {
@@ -212,6 +183,43 @@ class StarField extends Component with HasGameReference<SpaceShooterGame> {
   }
 }
 
+/// The sky behind the game; cross-fades when a new sector starts.
+class StarField extends Component with HasGameReference<SpaceShooterGame> {
+  StarField() : super(priority: -100);
+
+  static const double _fadeSeconds = 2.5;
+
+  double _time = 0;
+  int _sector = 0;
+  int _previousSector = 0;
+  double _fade = 1;
+
+  @override
+  void update(double dt) {
+    _time += dt;
+    final next = Sector.indexForWave(game.enemyManager.currentWave);
+    if (next != _sector) {
+      _previousSector = _sector;
+      _sector = next;
+      _fade = 0;
+    }
+    if (_fade < 1) _fade = min(1, _fade + dt / _fadeSeconds);
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final camera = game.camera.viewfinder.position.toOffset();
+    final view = Rect.fromCenter(
+      center: camera,
+      width: game.size.x + 80,
+      height: game.size.y + 80,
+    );
+    if (_fade < 1) Sky.nebula(canvas, view, camera, _previousSector);
+    Sky.nebula(canvas, view, camera, _sector, opacity: _fade);
+    Sky.stars(canvas, view, camera, _time);
+  }
+}
+
 class _StarLayer {
   _StarLayer({
     required int seed,
@@ -231,7 +239,7 @@ class _StarLayer {
     final random = Random(seed);
     final list = Float32List(count * 2);
     for (int i = 0; i < list.length; i++) {
-      list[i] = random.nextDouble() * StarField._tile;
+      list[i] = random.nextDouble() * Sky._tile;
     }
     return list;
   }
