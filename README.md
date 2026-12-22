@@ -10,35 +10,35 @@ A roguelike space shooter game built with Flutter and Flame engine. Survive wave
 
 ### Gameplay
 - **Infinite Survival Mode** - Fight endless waves of increasingly difficult enemies
-- **Roguelike Upgrades** - Choose from 40+ upgrades with 4 rarity tiers (Common, Rare, Epic, Legendary)
-- **Multiple Weapons** - Unlock and switch between unique weapons:
-  - Pulse Cannon - Balanced starter weapon
-  - Plasma Spreader - Wide spread shots
-  - Railgun - High damage piercing shots
-  - Missile Launcher - Homing missiles with explosions
-- **Boss Battles** - Face 10 unique bosses with different attack patterns:
-  - Summoner, Gunship, Fortress, Hydra, Vortex, Architect, Shielder, Splitter, Nexus, Berserker
+- **Roguelike Upgrades** - Choose from 70+ upgrades with 4 rarity tiers (Common, Rare, Epic, Legendary)
+- **11 Weapons** - Pulse Cannon, Plasma Spreader, Arc Blade, Railgun, Prism Bouncer, Missile Launcher, Gravity Well, Laser Beam, Nova Mines, Shotgun Blaster and Tesla Coil
+- **15 Bosses** - Each with its own trick, from the Shielder on wave 5 to the Nexus on wave 50
+- **Codex** - Look up every weapon, boss, enemy, power-up and upgrade in the game
 
 ### Enemies
-- **Triangle** - Basic enemy, moves toward player
-- **Square** - Tanky enemy with more health
-- **Pentagon** - Fast-moving enemy
-- **Ranger** - Shoots projectiles from distance
-- **Scout** - Agile enemy that flees and returns
-- **Kamikaze** - Charges at player and explodes
-- **Tank** - Slow but heavily armored
+- **Dart, Drifter, Hulk** - Fly straight at you: fast, sturdy, sturdier
+- **Scout** - Zigzags, flees when hurt and comes back
+- **Ranger** - Keeps its distance and shoots
+- **Bulwark** - Slow and heavily armoured
+- **Weaver** - Swings from side to side
+- **Kamikaze** - Charges and explodes
+- **Splinter** - Breaks into smaller copies
+- **Lancer** - Winds up, then dashes
 
 ### Power-Ups
-- **Health** - Restore HP
-- **Magnet** - Attract all XP orbs
-- **Bomb** - Clear screen of enemies
+- **Repair Kit, Bomb, Magnet** - Heal, clear nearby enemies, pull in all XP
+- **Shield Cell** - Refills your shields and adds one
+- **Overdrive** - Shoot twice as fast
+- **Stasis** - Enemies and their shots stop
+- **XP Surge** - Twice the XP
+- **Phase Cloak** - Nothing can hurt you
 
 ### Upgrade System
-Upgrades are categorized by rarity with weighted drops:
-- **Common (60%)** - Basic stat boosts (damage, speed, health, etc.)
-- **Rare (25%)** - Advanced abilities (pierce, freeze, chain lightning)
-- **Epic (12%)** - Powerful effects (bullet storm, time dilation, phoenix rebirth)
-- **Legendary (3%)** - Game-changing upgrades (glass cannon, infinity orbitals, perfect harmony)
+Rarer upgrades are offered less often:
+- **Common** - Basic boosts (damage, speed, health)
+- **Rare** - New abilities (ricochet, freeze, chain lightning)
+- **Epic** - Powerful effects (chain reactions, Last Stand)
+- **Legendary** - Game changers (Glass Cannon, Weapon Master)
 
 ### Global Leaderboard
 - Submit your scores to compete globally
@@ -49,6 +49,9 @@ Upgrades are categorized by rarity with weighted drops:
 
 ### Desktop
 - **WASD / Arrow Keys** - Move
+- **1, 2, 3** - Pick an upgrade
+- **Tab** - Your stats
+- **Esc / P** - Pause
 - Auto-aim and auto-fire at nearest enemy
 
 ### Mobile
@@ -112,10 +115,15 @@ lib/
 │   ├── bosses/         # Boss enemy implementations
 │   ├── enemies/        # Regular enemy types
 │   └── power_ups/      # Power-up items
+├── buffs/              # Timed effects from power-ups
+├── collision/          # Which kinds of objects can hit each other
+├── combat/             # Damage, crits, chains and explosions
 ├── config/             # Game configuration
+├── effects/            # Particles, damage numbers and stars
 ├── factories/          # Entity factories
 ├── game/               # Main game class
 ├── managers/           # Game state managers
+├── rendering/          # Hologram drawing with cached pictures
 ├── services/           # External services (scores, leaderboard)
 ├── ui/                 # Flutter UI components
 ├── upgrades/           # Upgrade system
