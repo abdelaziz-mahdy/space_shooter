@@ -62,6 +62,8 @@ class _UpgradeDialogState extends State<UpgradeDialog> {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final isWide = constraints.maxWidth >= compactWidth;
+              final isShort = constraints.maxHeight < shortHeight;
+              final title = isShort ? UiText.title : UiText.hero;
               return Center(
                 child: SingleChildScrollView(
                   child: ConstrainedBox(
@@ -70,12 +72,12 @@ class _UpgradeDialogState extends State<UpgradeDialog> {
                       children: [
                         Text(
                           'Level ${widget.game.levelManager.currentLevel}',
-                          style: UiText.hero.copyWith(color: UiColors.accent),
+                          style: title.copyWith(color: UiColors.accent),
                         ),
                         const SizedBox(height: 4),
                         const Text('Choose an upgrade', style: UiText.heading),
-                        const SizedBox(height: 24),
-                        isWide ? _row() : _column(),
+                        SizedBox(height: isShort ? 12 : 24),
+                        isWide ? _row(isShort: isShort) : _column(),
                       ],
                     ),
                   ),
@@ -88,13 +90,13 @@ class _UpgradeDialogState extends State<UpgradeDialog> {
     ),
   );
 
-  Widget _row() => IntrinsicHeight(
+  Widget _row({required bool isShort}) => IntrinsicHeight(
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 16,
       children: [
         for (final (i, upgrade) in _offers.indexed)
-          Expanded(child: _card(i, upgrade, isWide: true)),
+          Expanded(child: _card(i, upgrade, isWide: true, isShort: isShort)),
       ],
     ),
   );
@@ -108,14 +110,19 @@ class _UpgradeDialogState extends State<UpgradeDialog> {
     ],
   );
 
-  Widget _card(int index, Upgrade upgrade, {required bool isWide}) =>
-      _UpgradeCard(
-        upgrade: upgrade,
-        owned: widget.game.player.appliedUpgrades[upgrade.id] ?? 0,
-        shortcut: isWide ? '${index + 1}' : null,
-        isWide: isWide,
-        onTap: withClick(() => _pick(upgrade)),
-      );
+  Widget _card(
+    int index,
+    Upgrade upgrade, {
+    required bool isWide,
+    bool isShort = false,
+  }) => _UpgradeCard(
+    upgrade: upgrade,
+    owned: widget.game.player.appliedUpgrades[upgrade.id] ?? 0,
+    shortcut: isWide ? '${index + 1}' : null,
+    isWide: isWide,
+    gap: isShort ? 8 : 16,
+    onTap: withClick(() => _pick(upgrade)),
+  );
 }
 
 class _UpgradeCard extends StatelessWidget {
@@ -123,6 +130,7 @@ class _UpgradeCard extends StatelessWidget {
     required this.upgrade,
     required this.owned,
     required this.isWide,
+    required this.gap,
     required this.onTap,
     this.shortcut,
   });
@@ -130,6 +138,9 @@ class _UpgradeCard extends StatelessWidget {
   final Upgrade upgrade;
   final int owned;
   final bool isWide;
+
+  /// Space around the icon of a wide card.
+  final double gap;
   final VoidCallback onTap;
 
   /// Key that picks this card, shown where there is a keyboard.
@@ -176,9 +187,9 @@ class _UpgradeCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     label,
-                    const SizedBox(height: 20),
+                    SizedBox(height: gap),
                     Text(upgrade.icon, style: const TextStyle(fontSize: 44)),
-                    const SizedBox(height: 16),
+                    SizedBox(height: gap),
                     Text(upgrade.name, style: UiText.heading),
                     ...effects,
                     const SizedBox(height: 8),
