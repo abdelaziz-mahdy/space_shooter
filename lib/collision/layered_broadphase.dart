@@ -48,6 +48,9 @@ class LayeredBroadphase extends Broadphase<ShapeHitbox> {
   void add(ShapeHitbox item) {
     final PositionComponent parent = item.hitboxParent;
     if (parent is! HasCollisionLayer) return; // decorative, never collides
+    // Flame's hitboxes are hollow: only crossing outlines count as a hit. A shot
+    // that lands fully inside an enemy between two frames would pass through.
+    item.isSolid = true;
     items.add(item);
     _layers[item] = (parent as HasCollisionLayer).collisionLayer;
   }

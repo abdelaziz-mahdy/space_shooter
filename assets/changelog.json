@@ -1,5 +1,23 @@
 [
   {
+    "version": "0.6.1",
+    "title": "Every Hit Counts",
+    "date": "2026-12-21",
+    "sections": [
+      {
+        "title": "Bug Fixes",
+        "emoji": "🐛",
+        "items": [
+          "Your shots no longer fly through enemies without hurting them",
+          "Shotgun damage numbers now count every pellet",
+          "Big critical shots now hit as wide as they look",
+          "Enemy shots no longer pass through your ship",
+          "XP orbs no longer get stuck on your ship"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.6.0",
     "title": "Bigger, Faster, Stranger",
     "date": "2026-12-21",

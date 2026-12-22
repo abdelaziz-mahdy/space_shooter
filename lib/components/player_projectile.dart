@@ -74,9 +74,51 @@ abstract class PlayerProjectile extends BaseRenderedComponent
   void update(double dt) {
     super.update(dt);
     steer(dt);
-    position.addScaled(direction, speed * dt);
+    _fly(speed * dt);
+    if (isRemoving) return;
     lifetime += dt;
     if (lifetime >= maxLifetime) onExpire();
+  }
+
+  /// Move [distance] ahead. A step longer than this shot could jump over a
+  /// small enemy, so everything on the way is hit first, nearest first.
+  void _fly(double distance) {
+    if (distance > size.x) {
+      final start = position.clone();
+      for (final (enemy, at) in _enemiesOnPath(distance)) {
+        position
+          ..setFrom(start)
+          ..addScaled(direction, at);
+        final bouncesLeft = bounces;
+        _touch(enemy);
+        // Gone, or on its way to another enemy.
+        if (isRemoving || bounces != bouncesLeft) return;
+      }
+      position.setFrom(start);
+    }
+    position.addScaled(direction, distance);
+  }
+
+  /// Enemies within the next [distance], with how far away each one is.
+  List<(BaseEnemy, double)> _enemiesOnPath(double distance) {
+    final found = <(BaseEnemy, double)>[];
+    for (final enemy in game.activeEnemies) {
+      final dx = enemy.position.x - position.x;
+      final dy = enemy.position.y - position.y;
+      final along = dx * direction.x + dy * direction.y;
+      final body = max(enemy.size.x, enemy.size.y) / 2;
+      if (along < -body || along > distance + body) continue;
+      final aside = (dx * direction.y - dy * direction.x).abs();
+      if (aside > body || enemy.isDying || hitEnemies.contains(enemy)) continue;
+      final nearest = along.clamp(0.0, distance);
+      final point = position + direction * nearest;
+      if (enemy.children.any(
+        (hitbox) => hitbox is ShapeHitbox && hitbox.containsPoint(point),
+      )) {
+        found.add((enemy, nearest));
+      }
+    }
+    return found..sort((a, b) => a.$2.compareTo(b.$2));
   }
 
   /// Turn toward the nearest enemy that was not hit yet.
@@ -141,10 +183,14 @@ abstract class PlayerProjectile extends BaseRenderedComponent
   @override
   void onCollision(Set<Vector2> intersectionPoints, PositionComponent other) {
     super.onCollision(intersectionPoints, other);
-    if (other is! BaseEnemy || other.isDying || isRemoving) return;
-    if (!hitEnemies.add(other)) return;
+    if (other is BaseEnemy) _touch(other);
+  }
+
+  void _touch(BaseEnemy enemy) {
+    if (enemy.isDying || isRemoving) return;
+    if (!hitEnemies.add(enemy)) return;
     game.audioManager.playHit();
-    onHit(other);
-    if (pierce-- <= 0 && !_bounceOff(other)) removeFromParent();
+    onHit(enemy);
+    if (pierce-- <= 0 && !_bounceOff(enemy)) removeFromParent();
   }
 }

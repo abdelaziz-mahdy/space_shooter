@@ -72,6 +72,9 @@ abstract class BaseEnemy extends BaseRenderedComponent
   double _pendingNumber = 0;
   bool _pendingCrit = false;
 
+  /// Damage dealt but not shown as a number yet.
+  double get unshownDamage => _pendingNumber;
+
   // === What subclasses describe ===
 
   /// Add the hitbox that matches this enemy's shape.
@@ -139,6 +142,7 @@ abstract class BaseEnemy extends BaseRenderedComponent
   @override
   void update(double dt) {
     super.update(dt);
+    if (_pendingNumber > 0 && _numberIsDue) _flushNumber();
 
     if (isFrozen) {
       freezeTimer -= dt;
@@ -249,15 +253,18 @@ abstract class BaseEnemy extends BaseRenderedComponent
     if (health <= 0) die();
   }
 
-  /// Rapid hits add up into one number instead of a wall of text.
+  bool get _numberIsDue =>
+      game.gameTime - _lastNumberTime >= BalanceConfig.damageNumberCooldown;
+
+  /// Rapid hits add up into one number instead of a wall of text. [update]
+  /// shows what is left when no further hit follows.
   void _showNumber(double amount, bool isCrit) {
     _pendingNumber += amount;
     _pendingCrit = _pendingCrit || isCrit;
-    final isLastHit = health <= 0;
-    if (!isLastHit &&
-        game.gameTime - _lastNumberTime < BalanceConfig.damageNumberCooldown) {
-      return;
-    }
+    if (health <= 0 || _numberIsDue) _flushNumber();
+  }
+
+  void _flushNumber() {
     game.effects.damage(position, _pendingNumber, isCrit: _pendingCrit);
     _lastNumberTime = game.gameTime;
     _pendingNumber = 0;
