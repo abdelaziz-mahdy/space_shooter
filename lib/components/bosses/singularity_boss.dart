@@ -67,6 +67,7 @@ class SingularityBoss extends Boss with BossPhases {
   double get _glow {
     if (isCollapsing) return 1 - _ease(phaseTime / collapseTime);
     if (isIn(_drained)) return 0;
+    if (!isMounted) return 1; // A picture in the codex.
     return _ease(phaseTime / 0.8);
   }
 
@@ -83,6 +84,9 @@ class SingularityBoss extends Boss with BossPhases {
     final closeness = (1 - distanceToPlayer / reach).clamp(0.0, 1.0);
     return player.moveSpeed * maxPull * closeness * tempo * _glow;
   }
+
+  @override
+  double get drawnRadius => size.x * 1.7;
 
   double get _bendReach => size.x * 1.9;
 

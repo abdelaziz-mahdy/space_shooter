@@ -52,7 +52,9 @@ class LeviathanBoss extends Boss with _Plated {
   double _side = Boss.random.nextDouble() * 2 * pi;
 
   int get segmentsLeft => _body.length;
-  bool get isFurious => _body.length <= shortBody;
+
+  /// Outside a fight, as in the codex, it has no body yet and is calm.
+  bool get isFurious => isMounted && _body.length <= shortBody;
 
   /// Distance between two segments along the body.
   double get _spacing => size.x * 0.48;
