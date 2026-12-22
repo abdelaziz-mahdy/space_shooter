@@ -3,11 +3,15 @@ import '../components/bosses/berserker_boss.dart';
 import '../components/bosses/fortress_boss.dart';
 import '../components/bosses/gunship_boss.dart';
 import '../components/bosses/hydra_boss.dart';
+import '../components/bosses/leviathan_boss.dart';
+import '../components/bosses/mirage_boss.dart';
 import '../components/bosses/nexus_boss.dart';
 import '../components/bosses/prism_boss.dart';
 import '../components/bosses/shielder_boss.dart';
+import '../components/bosses/singularity_boss.dart';
 import '../components/bosses/splitter_boss.dart';
 import '../components/bosses/summoner_boss.dart';
+import '../components/bosses/timekeeper_boss.dart';
 import '../components/bosses/vortex_boss.dart';
 import '../components/enemies/kamikaze_enemy.dart';
 import '../components/enemies/lancer_enemy.dart';
@@ -62,6 +66,10 @@ void registerContent() {
   HydraBoss.init();
   NexusBoss.init();
   PrismBoss.init();
+  MirageBoss.init();
+  LeviathanBoss.init();
+  SingularityBoss.init();
+  TimekeeperBoss.init();
 
   // Weapons
   PulseCannon.init();

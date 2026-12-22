@@ -38,6 +38,10 @@ abstract class Boss extends BaseEnemy with EnemyGuns {
 
   double get radius => size.x / 2;
 
+  /// 1 at normal speed, less while frozen or slowed. For motion that is not a
+  /// plain [moveAlong]: turning, pulling, sweeping.
+  double get tempo => getEffectiveSpeed() / speed;
+
   @override
   void update(double dt) {
     clock += dt;
@@ -102,5 +106,29 @@ abstract class Boss extends BaseEnemy with EnemyGuns {
         ..color = tint.withValues(alpha: 0.8)
         ..strokeWidth = 3,
     );
+  }
+}
+
+/// For bosses that do one thing after another. A phase is a method that runs
+/// every frame until it calls [enter] with the next one.
+mixin BossPhases on Boss {
+  late void Function(double dt) _phase = firstPhase;
+
+  /// Seconds since the current phase began.
+  double phaseTime = 0;
+
+  void firstPhase(double dt);
+
+  void enter(void Function(double dt) phase) {
+    _phase = phase;
+    phaseTime = 0;
+  }
+
+  bool isIn(void Function(double dt) phase) => _phase == phase;
+
+  @override
+  void updateMovement(double dt) {
+    phaseTime += dt;
+    _phase(dt);
   }
 }

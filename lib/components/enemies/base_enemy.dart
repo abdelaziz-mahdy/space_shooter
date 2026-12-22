@@ -86,6 +86,13 @@ abstract class BaseEnemy extends BaseRenderedComponent
   /// False for boss parts and decoys: they don't hold up the wave.
   bool get countsForWave => true;
 
+  /// Whether the bar above the ship is drawn; a disguise may hide it.
+  bool get showsHealthBar => isBoss || health < maxHealth;
+
+  /// Ramming the player destroys small ships. Judged by max health, so a
+  /// weakened boss still survives the ram.
+  bool get diesOnContact => maxHealth < bossHealthThreshold;
+
   bool get isBoss => EnemyCatalog.find(typeId) is BossInfo;
 
   String get displayName => EnemyCatalog.find(typeId)?.name ?? 'Unknown ship';
@@ -338,8 +345,7 @@ abstract class BaseEnemy extends BaseRenderedComponent
         takeDamage(thorns, showDamageNumber: false);
       }
     }
-    // Judge by max health, so a weakened boss still survives the ram.
-    if (maxHealth < bossHealthThreshold) die();
+    if (diesOnContact) die();
   }
 
   // === Drawing ===
@@ -356,12 +362,13 @@ abstract class BaseEnemy extends BaseRenderedComponent
     Path Function() path, {
     Color? tint,
     double strokeWidth = 1.6,
+    double opacity = 1,
   }) {
     final bodyColor = tint ?? color;
     Holo.sprite(canvas, key, size.x, size.y, (c) {
       Holo.drawShape(c, path(), color: bodyColor, strokeWidth: strokeWidth);
-    });
-    final flash = hitFlash;
+    }, opacity: opacity);
+    final flash = hitFlash * opacity;
     if (flash > 0) {
       Holo.drawShape(
         canvas,
@@ -383,7 +390,7 @@ abstract class BaseEnemy extends BaseRenderedComponent
 
   /// Health bar and status rings, kept upright however the ship is turned.
   void _renderStatus(Canvas canvas) {
-    final showBar = isBoss || health < maxHealth;
+    final showBar = showsHealthBar;
     if (!showBar && !isFrozen && !isBleeding) return;
 
     canvas.save();
