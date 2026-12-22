@@ -1,109 +1,46 @@
 import '../factories/weapon_factory.dart';
 
-/// Configuration for weapon unlock progression
-/// Each weapon registers its unlock level and metadata here
+/// When each weapon unlocks and which icon it uses. Names and descriptions
+/// come from the weapon itself.
 class WeaponUnlockConfig {
-  static final Map<String, WeaponMetadata> _weaponMetadata = {};
+  WeaponUnlockConfig._();
 
-  /// Register weapon metadata including unlock level
+  static final Map<String, _Unlock> _unlocks = {};
+
   static void registerWeapon(
-    String weaponId, {
+    String id, {
     required int unlockLevel,
-    required String displayName,
-    required String description,
     required String icon,
-  }) {
-    _weaponMetadata[weaponId] = WeaponMetadata(
-      id: weaponId,
-      unlockLevel: unlockLevel,
-      displayName: displayName,
-      description: description,
-      icon: icon,
-    );
-    print('[WeaponUnlockConfig] Registered weapon: $weaponId (unlock level: $unlockLevel)');
-  }
+  }) => _unlocks[id] = _Unlock(unlockLevel, icon);
 
-  /// Get unlock level for a specific weapon
-  static int getUnlockLevel(String weaponId) {
-    final metadata = _weaponMetadata[weaponId];
-    if (metadata == null) {
-      throw Exception('Weapon not registered: $weaponId');
-    }
-    return metadata.unlockLevel;
-  }
+  static int getUnlockLevel(String id) => _unlocks[id]!.level;
 
-  /// Get all weapons unlocked at or below a specific level
-  static List<String> getWeaponsForLevel(int level) {
-    return _weaponMetadata.entries
-        .where((entry) => entry.value.unlockLevel <= level)
-        .map((entry) => entry.key)
-        .toList();
-  }
+  static String getIcon(String id) => _unlocks[id]?.icon ?? '🔫';
 
-  /// Get metadata for a specific weapon
-  static WeaponMetadata? getMetadata(String weaponId) {
-    return _weaponMetadata[weaponId];
-  }
+  static String getDisplayName(String id) =>
+      WeaponFactory.isRegistered(id) ? WeaponFactory.create(id).name : id;
 
-  /// Get all registered weapon IDs
-  static List<String> getAllWeaponIds() => _weaponMetadata.keys.toList();
+  static String getDescription(String id) => WeaponFactory.isRegistered(id)
+      ? WeaponFactory.create(id).description
+      : '';
 
-  /// Check if a weapon is registered
-  static bool isRegistered(String weaponId) {
-    return _weaponMetadata.containsKey(weaponId);
-  }
+  static String getDetailedDescription(String id) =>
+      WeaponFactory.isRegistered(id)
+      ? WeaponFactory.create(id).getDetailedDescription()
+      : '';
 
-  /// Get display name for a weapon
-  static String getDisplayName(String weaponId) {
-    final metadata = _weaponMetadata[weaponId];
-    return metadata?.displayName ?? weaponId;
-  }
+  /// All weapon IDs, earliest unlock first.
+  static List<String> getAllWeaponIds() =>
+      _unlocks.keys.toList()
+        ..sort((a, b) => getUnlockLevel(a).compareTo(getUnlockLevel(b)));
 
-  /// Get description for a weapon
-  static String getDescription(String weaponId) {
-    final metadata = _weaponMetadata[weaponId];
-    return metadata?.description ?? '';
-  }
-
-  /// Get icon for a weapon
-  static String getIcon(String weaponId) {
-    final metadata = _weaponMetadata[weaponId];
-    return metadata?.icon ?? '🔫';
-  }
-
-  /// Get detailed description including multipliers (dynamically from weapon instance)
-  /// This ensures the description always matches the actual weapon code
-  static String getDetailedDescription(String weaponId) {
-    try {
-      // Get weapon instance from factory to read its actual multipliers
-      final weapon = WeaponFactory.create(weaponId);
-      return weapon.getDetailedDescription();
-    } catch (e) {
-      // Fallback to basic description if weapon not found
-      print('[WeaponUnlockConfig] Could not get detailed description for $weaponId: $e');
-      return getDescription(weaponId);
-    }
-  }
-
-  /// Clear all registrations (useful for testing)
-  static void clearRegistrations() {
-    _weaponMetadata.clear();
-  }
+  static List<String> getWeaponsForLevel(int level) =>
+      getAllWeaponIds().where((id) => getUnlockLevel(id) <= level).toList();
 }
 
-/// Metadata for a weapon
-class WeaponMetadata {
-  final String id;
-  final int unlockLevel;
-  final String displayName;
-  final String description;
-  final String icon;
+class _Unlock {
+  const _Unlock(this.level, this.icon);
 
-  const WeaponMetadata({
-    required this.id,
-    required this.unlockLevel,
-    required this.displayName,
-    required this.description,
-    required this.icon,
-  });
+  final int level;
+  final String icon;
 }

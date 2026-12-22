@@ -1,58 +1,56 @@
+import 'dart:math';
 import 'dart:ui';
-import 'package:flame/components.dart';
+
 import 'package:flame/collisions.dart';
+import 'package:flame/components.dart';
+
+import '../../collision/layered_broadphase.dart';
+import '../../game/game_notice.dart';
+import '../../rendering/holographic.dart';
 import '../base_rendered_component.dart';
 import '../player_ship.dart';
-import '../../game/space_shooter_game.dart';
-import '../../utils/visual_center_mixin.dart';
 
-/// Abstract base class for all power-ups
-/// Each power-up type extends this and provides its own implementation
+/// Item dropped by an enemy and collected by flying over it.
 abstract class BasePowerUp extends BaseRenderedComponent
-    with CollisionCallbacks, HasVisualCenter {
+    with CollisionCallbacks
+    implements HasCollisionLayer {
+  BasePowerUp({required super.position, this.lifespan = 12.0})
+    : super(size: Vector2.all(30)) {
+    anchor = Anchor.center;
+  }
 
-  final double lifespan; // Time before it disappears
+  final double lifespan;
   double lifetime = 0;
 
-  BasePowerUp({
-    required Vector2 position,
-    this.lifespan = 10.0,
-  }) : super(position: position, size: Vector2(20, 20));
+  String get id;
+  String get name;
 
-  /// Description of what this power-up does
+  /// What it does, in a few words.
   String get description;
 
-  /// Symbol to render on the power-up
-  String get symbol;
-
-  /// Color of the power-up
+  /// Emoji for the pickup message and codex.
+  String get icon;
   Color get color;
 
-  /// Icon type for visual representation
-  /// Subclasses should override this to render custom icons
+  void applyEffect(PlayerShip player);
+
+  /// Draw the symbol inside the capsule, within [radius] of [center].
   void renderIcon(Canvas canvas, Offset center, double radius);
 
-  /// Apply the power-up effect to the player
-  void applyEffect(PlayerShip player);
+  @override
+  int get collisionLayer => CollisionLayer.pickup;
 
   @override
   Future<void> onLoad() async {
     await super.onLoad();
-    anchor = Anchor.center;
     add(CircleHitbox());
   }
 
   @override
-  Vector2 getVisualCenter() => position.clone();
-
-  @override
   void update(double dt) {
     super.update(dt);
-
     lifetime += dt;
-    if (lifetime >= lifespan) {
-      removeFromParent();
-    }
+    if (lifetime >= lifespan) removeFromParent();
   }
 
   @override
@@ -61,48 +59,40 @@ abstract class BasePowerUp extends BaseRenderedComponent
     PositionComponent other,
   ) {
     super.onCollisionStart(intersectionPoints, other);
-
-    if (other is PlayerShip) {
-      // Play power-up sound
-      game.audioManager.playPowerUp();
-
-      applyEffect(other);
-      removeFromParent();
-    }
+    if (other is! PlayerShip || isRemoving) return;
+    removeFromParent();
+    game.audioManager.playPowerUp();
+    game.effects
+      ..burst(position, color, count: 16, speed: 180)
+      ..ring(position, size.x * 1.6, color);
+    game.announce(
+      GameNotice(name, detail: description, icon: icon, color: color),
+    );
+    applyEffect(other);
   }
 
   @override
   void renderShape(Canvas canvas) {
-    final shouldBlink = lifetime > lifespan * 0.7 &&
-                       ((lifetime * 10).floor() % 2 == 0);
+    // Blink during the last third, so nothing vanishes without a warning.
+    final isEnding = lifetime > lifespan * 0.7;
+    if (isEnding && (lifetime * 8).floor().isEven) return;
 
-    if (shouldBlink) return; // Blink effect
-
-    // Draw background circle
-    final bgPaint = Paint()
-      ..color = color.withValues(alpha: 0.3)
-      ..style = PaintingStyle.fill;
-
-    canvas.drawCircle(
-      Offset(size.x / 2, size.y / 2),
-      size.x / 2,
-      bgPaint,
-    );
-
-    // Draw border
-    final borderPaint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2;
-
-    canvas.drawCircle(
-      Offset(size.x / 2, size.y / 2),
-      size.x / 2,
-      borderPaint,
-    );
-
-    // Draw custom icon for this power-up
     final center = Offset(size.x / 2, size.y / 2);
-    renderIcon(canvas, center, size.x / 2);
+    final radius = size.x / 2;
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.scale(1 + 0.06 * sin(lifetime * 5));
+    canvas.translate(-center.dx, -center.dy);
+    Holo.sprite(canvas, 'power_up_$id', size.x, size.y, (c) {
+      Holo.drawShape(
+        c,
+        Holo.ringPath(center, radius, 6),
+        color: color,
+        strokeWidth: 2,
+        scanlines: false,
+      );
+      renderIcon(c, center, radius * 0.6);
+    });
+    canvas.restore();
   }
 }

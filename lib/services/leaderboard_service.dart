@@ -1,8 +1,10 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/env_config.dart';
+import '../utils/game_logger.dart';
 
 /// Get the current platform as a string for leaderboard tracking
 String _getPlatformString() {
@@ -48,7 +50,8 @@ class LeaderboardEntry {
   final int wave;
   final int kills;
   final double timeAlive;
-  final Map<String, int> upgrades; // Changed from List<String> to Map<String, int>
+  final Map<String, int>
+  upgrades; // Changed from List<String> to Map<String, int>
   final String? weaponUsed;
   final String? platform;
   final DateTime? createdAt;
@@ -69,15 +72,15 @@ class LeaderboardEntry {
   });
 
   Map<String, dynamic> toJson() => {
-        'playerName': playerName,
-        'score': score,
-        'wave': wave,
-        'kills': kills,
-        'timeAlive': timeAlive,
-        'upgrades': upgrades, // Now sends Map<String, int>
-        'weaponUsed': weaponUsed,
-        'platform': platform ?? _getPlatformString(),
-      };
+    'playerName': playerName,
+    'score': score,
+    'wave': wave,
+    'kills': kills,
+    'timeAlive': timeAlive,
+    'upgrades': upgrades, // Now sends Map<String, int>
+    'weaponUsed': weaponUsed,
+    'platform': platform ?? _getPlatformString(),
+  };
 
   factory LeaderboardEntry.fromJson(Map<String, dynamic> json) {
     // Handle backward compatibility: old format was List<String>, new is Map<String, int>
@@ -108,7 +111,9 @@ class LeaderboardEntry {
       platform: (json['platform'] ?? json['platform']) as String?,
       createdAt: json['createdAt'] != null
           ? DateTime.parse(json['createdAt'] as String)
-          : (json['created_at'] != null ? DateTime.parse(json['created_at'] as String) : null),
+          : (json['created_at'] != null
+                ? DateTime.parse(json['created_at'] as String)
+                : null),
       rank: json['rank'] as int?,
     );
   }
@@ -126,11 +131,7 @@ class SubmitResult {
   final LeaderboardEntry? entry;
   final String? error;
 
-  SubmitResult({
-    required this.success,
-    this.entry,
-    this.error,
-  });
+  SubmitResult({required this.success, this.entry, this.error});
 }
 
 /// Result of fetching leaderboard
@@ -139,11 +140,7 @@ class LeaderboardResult {
   final List<LeaderboardEntry> entries;
   final String? error;
 
-  LeaderboardResult({
-    required this.success,
-    required this.entries,
-    this.error,
-  });
+  LeaderboardResult({required this.success, required this.entries, this.error});
 }
 
 /// Service for interacting with the global leaderboard API
@@ -169,7 +166,10 @@ class LeaderboardService {
   }
 
   /// Fetch top scores from the leaderboard
-  static Future<LeaderboardResult> getTopScores({int limit = 50, int offset = 0}) async {
+  static Future<LeaderboardResult> getTopScores({
+    int limit = 50,
+    int offset = 0,
+  }) async {
     final baseUrl = EnvConfig.leaderboardApiUrl;
     if (baseUrl == null) {
       return LeaderboardResult(
@@ -181,14 +181,18 @@ class LeaderboardService {
 
     try {
       final normalizedUrl = _normalizeUrl(baseUrl);
-      final uri = Uri.parse('$normalizedUrl/scores?limit=$limit&offset=$offset');
+      final uri = Uri.parse(
+        '$normalizedUrl/scores?limit=$limit&offset=$offset',
+      );
       final response = await http.get(uri).timeout(_timeout);
 
       if (response.statusCode == 200) {
         final json = jsonDecode(response.body) as Map<String, dynamic>;
         if (json['success'] == true) {
           final data = json['entries'] as List<dynamic>;
-          final entries = data.map((e) => LeaderboardEntry.fromJson(e as Map<String, dynamic>)).toList();
+          final entries = data
+              .map((e) => LeaderboardEntry.fromJson(e as Map<String, dynamic>))
+              .toList();
           return LeaderboardResult(success: true, entries: entries);
         }
       }
@@ -199,7 +203,7 @@ class LeaderboardService {
         error: 'Failed to fetch leaderboard',
       );
     } catch (e) {
-      print('[LeaderboardService] Error fetching scores: $e');
+      GameLogger.debug('Error fetching scores: $e', tag: 'LeaderboardService');
       return LeaderboardResult(
         success: false,
         entries: [],
@@ -212,10 +216,7 @@ class LeaderboardService {
   static Future<SubmitResult> submitScore(LeaderboardEntry entry) async {
     final baseUrl = EnvConfig.leaderboardApiUrl;
     if (baseUrl == null) {
-      return SubmitResult(
-        success: false,
-        error: 'Leaderboard not configured',
-      );
+      return SubmitResult(success: false, error: 'Leaderboard not configured');
     }
 
     try {
@@ -251,11 +252,8 @@ class LeaderboardService {
 
       return SubmitResult(success: false, error: errorMsg);
     } catch (e) {
-      print('[LeaderboardService] Error submitting score: $e');
-      return SubmitResult(
-        success: false,
-        error: 'Network error: $e',
-      );
+      GameLogger.debug('Error submitting score: $e', tag: 'LeaderboardService');
+      return SubmitResult(success: false, error: 'Network error: $e');
     }
   }
 
@@ -270,7 +268,7 @@ class LeaderboardService {
       final response = await http.get(uri).timeout(const Duration(seconds: 5));
       return response.statusCode == 200;
     } catch (e) {
-      print('[LeaderboardService] Health check failed: $e');
+      GameLogger.debug('Health check failed: $e', tag: 'LeaderboardService');
       return false;
     }
   }
@@ -294,7 +292,10 @@ class LeaderboardService {
 
       return null;
     } catch (e) {
-      print('[LeaderboardService] Error getting predicted rank: $e');
+      GameLogger.debug(
+        'Error getting predicted rank: $e',
+        tag: 'LeaderboardService',
+      );
       return null;
     }
   }

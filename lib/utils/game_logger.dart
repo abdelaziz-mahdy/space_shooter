@@ -39,7 +39,12 @@ class GameLogger {
 
   /// Log an error message with ERROR tag
   /// Always prints in both debug and release mode
-  static void error(String message, {String? tag, Object? error, StackTrace? stackTrace}) {
+  static void error(
+    String message, {
+    String? tag,
+    Object? error,
+    StackTrace? stackTrace,
+  }) {
     final prefix = tag != null ? '[$tag] ' : '[ERROR] ';
     print('$prefix$message');
     if (error != null) {

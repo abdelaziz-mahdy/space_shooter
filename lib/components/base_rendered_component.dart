@@ -1,111 +1,82 @@
 import 'dart:ui';
-import 'package:flame/components.dart';
+
 import 'package:flame/collisions.dart';
+import 'package:flame/components.dart';
+
 import '../game/space_shooter_game.dart';
 
-/// Base class for all game components.
+/// Base class for everything that lives in the game world.
 ///
-/// This class automatically enforces:
-/// 1. Pause state checking - all components stop updating when game is paused
-/// 2. Rendering pattern - subclasses override renderShape() instead of render()
-/// 3. Hitbox debug visualization - automatically shown when debug mode enabled
+/// It takes care of three things so subclasses never have to:
+/// 1. Pause: nothing below this component updates while the game is paused.
+/// 2. Culling: components far outside the screen are not drawn.
+/// 3. Hitbox outlines when the testing ground turns them on.
 ///
-/// How pause handling works:
-/// 1. BaseRenderedComponent.update() checks if game.isPaused
-/// 2. If paused, returns immediately (stops all updates)
-/// 3. If not paused, calls super.update(dt) which continues the update chain
-/// 4. Subclasses override update() normally - pause check is automatic!
-///
-/// How rendering works:
-/// - Override renderShape() instead of render() in subclasses
-/// - Canvas is already transformed by Flame to position/rotation
-/// - Draw from top-left (0, 0) - Flame handles anchor offset automatically
-/// - Hitbox debug visualization is automatic when enabled
-///
-/// This ensures ALL components stop updating when the game is paused,
-/// preventing bugs like orbital drones firing during pause.
-abstract class BaseRenderedComponent extends PositionComponent with HasGameReference<SpaceShooterGame> {
+/// Subclasses draw in [renderShape], from a top-left (0, 0) origin; Flame has
+/// already applied position, rotation and anchor.
+abstract class BaseRenderedComponent extends PositionComponent
+    with HasGameReference<SpaceShooterGame> {
   BaseRenderedComponent({
     required Vector2 position,
     required Vector2 size,
-  }) : super(
-    position: position,
-    size: size,
-  );
+    super.priority,
+  }) : super(position: position, size: size);
+
+  static final Paint _hitboxPaint = Paint()
+    ..color = const Color(0xB300FF00)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2.0;
+
+  /// How far past the screen edge this component may still draw something.
+  /// Return [double.infinity] for components that draw far from [position].
+  double get cullMargin => 80;
+
+  bool get isOnScreen {
+    final camera = game.camera.viewfinder.position;
+    final margin = cullMargin + size.x / 2;
+    return (position.x - camera.x).abs() <= game.size.x / 2 + margin &&
+        (position.y - camera.y).abs() <= game.size.y / 2 + margin;
+  }
 
   @override
-  void update(double dt) {
-    // Check pause state FIRST - this is critical for consistency
-    // If paused, return immediately without calling super.update()
-    // This prevents ALL child component updates from running
+  void updateTree(double dt) {
     if (game.isPaused) return;
+    super.updateTree(dt);
+  }
 
-    // Only call super.update() if not paused
-    // This allows subclasses' update() methods to run normally
-    super.update(dt);
+  @override
+  void renderTree(Canvas canvas) {
+    // Only direct children of the world have world coordinates to test.
+    if (parent == game.world && !isOnScreen) return;
+    super.renderTree(canvas);
   }
 
   @override
   void render(Canvas canvas) {
-    // Call the subclass's shape rendering
-    // Canvas is already transformed by Flame to position and rotation
     renderShape(canvas);
-
-    // Render hitbox debug visualization if enabled
-    if (game.debugManager?.showHitboxes ?? false) {
-      _renderHitboxDebug(canvas);
-    }
-
-    super.render(canvas);
+    if (game.debugManager?.showHitboxes ?? false) _renderHitboxes(canvas);
   }
 
-  /// Render hitbox outlines for debugging
-  void _renderHitboxDebug(Canvas canvas) {
-    final hitboxPaint = Paint()
-      ..color = const Color(0xFF00FF00).withValues(alpha: 0.7)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0;
-
+  void _renderHitboxes(Canvas canvas) {
     for (final child in children) {
-      if (child is ShapeHitbox) {
-        if (child is CircleHitbox) {
-          // Draw circle hitbox
-          canvas.drawCircle(
-            Offset(child.position.x, child.position.y),
-            child.radius,
-            hitboxPaint,
-          );
-        } else if (child is PolygonHitbox) {
-          // Draw polygon hitbox
-          final path = Path();
-          for (int i = 0; i < child.vertices.length; i++) {
-            final vertex = child.vertices[i];
-            if (i == 0) {
-              path.moveTo(vertex.x, vertex.y);
-            } else {
-              path.lineTo(vertex.x, vertex.y);
-            }
-          }
-          path.close();
-          canvas.drawPath(path, hitboxPaint);
-        } else if (child is RectangleHitbox) {
-          // Draw rectangle hitbox
-          canvas.drawRect(
-            Rect.fromLTWH(
-              child.position.x,
-              child.position.y,
-              child.size.x,
-              child.size.y,
-            ),
-            hitboxPaint,
-          );
+      if (child is CircleHitbox) {
+        final topLeft = child.positionOfAnchor(Anchor.topLeft);
+        canvas.drawCircle(
+          Offset(topLeft.x + child.radius, topLeft.y + child.radius),
+          child.radius,
+          _hitboxPaint,
+        );
+      } else if (child is PolygonHitbox) {
+        final path = Path();
+        for (int i = 0; i < child.vertices.length; i++) {
+          final v = child.vertices[i] + child.topLeftPosition;
+          i == 0 ? path.moveTo(v.x, v.y) : path.lineTo(v.x, v.y);
         }
+        canvas.drawPath(path..close(), _hitboxPaint);
       }
     }
   }
 
-  /// Override this method in subclasses to define how the shape should be rendered.
-  /// The canvas is already transformed by Flame based on position, rotation, and anchor.
-  /// Draw from top-left (0, 0) - Flame will handle anchor offset automatically.
+  /// Draw this component. The canvas origin is its top-left corner.
   void renderShape(Canvas canvas);
 }

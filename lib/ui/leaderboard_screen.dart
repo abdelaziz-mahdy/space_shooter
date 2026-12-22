@@ -167,9 +167,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
   Widget _buildGlobalLeaderboard() {
     if (_globalLoading) {
       return const Center(
-        child: CircularProgressIndicator(
-          color: Color(0xFF00FFFF),
-        ),
+        child: CircularProgressIndicator(color: Color(0xFF00FFFF)),
       );
     }
 
@@ -178,18 +176,11 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(
-              Icons.cloud_off,
-              color: Color(0xFFFF6666),
-              size: 64,
-            ),
+            const Icon(Icons.cloud_off, color: Color(0xFFFF6666), size: 64),
             const SizedBox(height: 16),
             Text(
               _globalError!,
-              style: const TextStyle(
-                color: Color(0xFFFF6666),
-                fontSize: 18,
-              ),
+              style: const TextStyle(color: Color(0xFFFF6666), fontSize: 18),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 24),
@@ -228,10 +219,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
             SizedBox(height: 8),
             Text(
               'Be the first to submit!',
-              style: TextStyle(
-                color: Color(0xFF666666),
-                fontSize: 14,
-              ),
+              style: TextStyle(color: Color(0xFF666666), fontSize: 14),
             ),
           ],
         ),
@@ -361,10 +349,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                   children: [
                     const Text(
                       'pts',
-                      style: TextStyle(
-                        color: Color(0xFF888888),
-                        fontSize: 12,
-                      ),
+                      style: TextStyle(color: Color(0xFF888888), fontSize: 12),
                     ),
                     if (entry.upgrades.isNotEmpty) ...[
                       const SizedBox(width: 8),
@@ -387,9 +372,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
   Widget _buildLocalLeaderboard() {
     if (_localLoading) {
       return const Center(
-        child: CircularProgressIndicator(
-          color: Color(0xFF00FFFF),
-        ),
+        child: CircularProgressIndicator(color: Color(0xFF00FFFF)),
       );
     }
 
@@ -398,11 +381,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              Icons.gamepad_outlined,
-              color: Color(0xFF888888),
-              size: 64,
-            ),
+            Icon(Icons.gamepad_outlined, color: Color(0xFF888888), size: 64),
             SizedBox(height: 16),
             Text(
               'No games played yet',
@@ -415,10 +394,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
             SizedBox(height: 8),
             Text(
               'Play a game to see your scores here!',
-              style: TextStyle(
-                color: Color(0xFF666666),
-                fontSize: 14,
-              ),
+              style: TextStyle(color: Color(0xFF666666), fontSize: 14),
             ),
           ],
         ),
@@ -465,91 +441,90 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
           color: Colors.black.withValues(alpha: 0.5),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: isTopScore ? const Color(0xFFFFD700) : const Color(0xFF333333),
+            color: isTopScore
+                ? const Color(0xFFFFD700)
+                : const Color(0xFF333333),
             width: isTopScore ? 2 : 1,
           ),
         ),
-      child: Row(
-        children: [
-          // Rank
-          SizedBox(
-            width: 50,
-            child: isTopScore
-                ? const Icon(Icons.star, color: Color(0xFFFFD700), size: 32)
-                : Text(
-                    '#$rank',
+        child: Row(
+          children: [
+            // Rank
+            SizedBox(
+              width: 50,
+              child: isTopScore
+                  ? const Icon(Icons.star, color: Color(0xFFFFD700), size: 32)
+                  : Text(
+                      '#$rank',
+                      style: const TextStyle(
+                        color: Color(0xFF00FFFF),
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+            ),
+
+            // Game info
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Wave ${score.wave} • ${score.kills} kills',
                     style: const TextStyle(
-                      color: Color(0xFF00FFFF),
-                      fontSize: 20,
+                      color: Colors.white,
+                      fontSize: 16,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-          ),
-
-          // Game info
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Wave ${score.wave} • ${score.kills} kills',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '${score.formattedTime} • ${_formatDate(score.timestamp)}',
-                  style: const TextStyle(
-                    color: Color(0xFF888888),
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // Score and tap hint
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '${score.score}',
-                style: TextStyle(
-                  color: isTopScore
-                      ? const Color(0xFFFFD700)
-                      : const Color(0xFF00FFFF),
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'pts',
-                    style: TextStyle(
+                  const SizedBox(height: 4),
+                  Text(
+                    '${score.formattedTime} • ${_formatDate(score.timestamp)}',
+                    style: const TextStyle(
                       color: Color(0xFF888888),
                       fontSize: 12,
                     ),
                   ),
-                  if (score.upgrades.isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    const Icon(
-                      Icons.info_outline,
-                      color: Color(0xFF666666),
-                      size: 14,
-                    ),
-                  ],
                 ],
               ),
-            ],
-          ),
-        ],
+            ),
+
+            // Score and tap hint
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  '${score.score}',
+                  style: TextStyle(
+                    color: isTopScore
+                        ? const Color(0xFFFFD700)
+                        : const Color(0xFF00FFFF),
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'pts',
+                      style: TextStyle(color: Color(0xFF888888), fontSize: 12),
+                    ),
+                    if (score.upgrades.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      const Icon(
+                        Icons.info_outline,
+                        color: Color(0xFF666666),
+                        size: 14,
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
-    ),
     );
   }
 
@@ -616,10 +591,7 @@ class _ScoreDetailsDialog extends StatelessWidget {
             colors: [Color(0xFF1A1A2E), Color(0xFF16213E)],
           ),
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: const Color(0xFF00FFFF),
-            width: 2,
-          ),
+          border: Border.all(color: const Color(0xFF00FFFF), width: 2),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -628,9 +600,7 @@ class _ScoreDetailsDialog extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(20),
               decoration: const BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(color: Color(0xFF333333)),
-                ),
+                border: Border(bottom: BorderSide(color: Color(0xFF333333))),
               ),
               child: Column(
                 children: [
@@ -735,7 +705,9 @@ class _ScoreDetailsDialog extends StatelessWidget {
                         ),
                       ),
                     ),
-                  if (weaponUsed != null && weaponUsed!.isNotEmpty && platform != null)
+                  if (weaponUsed != null &&
+                      weaponUsed!.isNotEmpty &&
+                      platform != null)
                     const SizedBox(width: 8),
                   // Platform
                   if (platform != null)
@@ -776,11 +748,7 @@ class _ScoreDetailsDialog extends StatelessWidget {
                 padding: EdgeInsets.symmetric(horizontal: 16),
                 child: Row(
                   children: [
-                    Icon(
-                      Icons.upgrade,
-                      color: Color(0xFF00FFFF),
-                      size: 20,
-                    ),
+                    Icon(Icons.upgrade, color: Color(0xFF00FFFF), size: 20),
                     SizedBox(width: 8),
                     Text(
                       'UPGRADES',
@@ -841,10 +809,7 @@ class _ScoreDetailsDialog extends StatelessWidget {
                   ),
                   child: const Text(
                     'CLOSE',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                    ),
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                   ),
                 ),
               ),
@@ -870,10 +835,7 @@ class _ScoreDetailsDialog extends StatelessWidget {
         ),
         Text(
           label,
-          style: const TextStyle(
-            color: Color(0xFF888888),
-            fontSize: 12,
-          ),
+          style: const TextStyle(color: Color(0xFF888888), fontSize: 12),
         ),
       ],
     );
@@ -883,9 +845,11 @@ class _ScoreDetailsDialog extends StatelessWidget {
     // Convert snake_case to Title Case
     return weaponId
         .split('_')
-        .map((word) => word.isNotEmpty
-            ? '${word[0].toUpperCase()}${word.substring(1)}'
-            : '')
+        .map(
+          (word) => word.isNotEmpty
+              ? '${word[0].toUpperCase()}${word.substring(1)}'
+              : '',
+        )
         .join(' ');
   }
 

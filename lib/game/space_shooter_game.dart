@@ -1,98 +1,82 @@
-import 'dart:io';
 import 'dart:math';
 import 'dart:ui';
+
+import 'package:flame/collisions.dart';
 import 'package:flame/components.dart';
-import 'package:flame/game.dart';
 import 'package:flame/events.dart';
+import 'package:flame/game.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
-import 'package:flutter/foundation.dart' show kIsWeb, kDebugMode, defaultTargetPlatform, TargetPlatform;
-import '../components/player_ship.dart';
-import '../components/star_particle.dart';
-import '../components/debug_overlay.dart';
-import '../components/loot.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, KeyEventResult;
+
+import '../buffs/buff_manager.dart';
+import '../collision/layered_broadphase.dart';
+import '../components/enemies/base_enemy.dart';
 import '../components/enemy_indicator.dart';
-import '../utils/game_logger.dart';
+import '../components/loot.dart';
+import '../components/player_ship.dart';
+import '../config/balance_config.dart';
+import '../effects/effects_layer.dart';
+import '../effects/star_field.dart';
+import '../managers/audio_manager.dart';
+import '../managers/combo_manager.dart';
+import '../managers/debug_manager.dart';
 import '../managers/enemy_manager.dart';
-import '../managers/loot_manager.dart';
 import '../managers/level_manager.dart';
 import '../managers/stats_manager.dart';
-import '../managers/star_manager.dart';
-import '../managers/combo_manager.dart';
-import '../managers/audio_manager.dart';
-import '../managers/debug_manager.dart';
 import '../ui/touch_joystick.dart';
-
-// Import base enemy for caching
-import '../components/enemies/base_enemy.dart';
-
-// Import all enemies for factory registration
-import '../components/enemies/triangle_enemy.dart';
-import '../components/enemies/square_enemy.dart';
-import '../components/enemies/pentagon_enemy.dart';
-import '../components/enemies/scout_enemy.dart';
-import '../components/enemies/tank_enemy.dart';
-import '../components/enemies/ranger_enemy.dart';
-import '../components/enemies/kamikaze_enemy.dart';
-import '../components/enemies/weaver_enemy.dart';
-import '../components/enemies/lancer_enemy.dart';
-import '../components/enemies/splinter_enemy.dart';
-
-// Import all bosses for factory registration
-import '../components/bosses/shielder_boss.dart';
-import '../components/bosses/prism_boss.dart';
-import '../components/bosses/berserker_boss.dart';
-import '../components/bosses/gunship_boss.dart';
-import '../components/bosses/splitter_boss.dart';
-import '../components/bosses/summoner_boss.dart';
-import '../components/bosses/vortex_boss.dart';
-import '../components/bosses/fortress_boss.dart';
-import '../components/bosses/architect_boss.dart';
-import '../components/bosses/nexus_boss.dart';
-
-// Import all weapons for factory registration
-import '../weapons/pulse_cannon.dart';
-import '../weapons/plasma_spreader.dart';
-import '../weapons/railgun.dart';
-import '../weapons/missile_launcher.dart';
-import '../weapons/laser_beam.dart';
-import '../weapons/shotgun_blaster.dart';
-import '../weapons/tesla_coil.dart';
+import 'content_registry.dart';
+import 'game_notice.dart';
 
 class SpaceShooterGame extends FlameGame
     with HasCollisionDetection, KeyboardEvents {
+  SpaceShooterGame() {
+    collisionDetection = StandardCollisionDetection(
+      broadphase: LayeredBroadphase(),
+    );
+  }
+
+  /// How often the HUD refreshes; numbers changing faster can't be read.
+  static const double _hudInterval = 0.1;
+
   late PlayerShip player;
   late EnemyManager enemyManager;
-  late LootManager lootManager;
   late LevelManager levelManager;
   late StatsManager statsManager;
-  late StarManager starManager;
   late ComboManager comboManager;
   late AudioManager audioManager;
-  DebugManager? debugManager; // Only initialized in debug mode
-  TouchJoystick? joystick;
+  late EffectsLayer effects;
+  late BuffManager buffs;
+
+  /// Only in debug builds.
+  DebugManager? debugManager;
 
   bool isGameOver = false;
-  bool isPaused = false; // Used for upgrades and game over
-  bool hasLoaded = false; // Track if game has completed initialization
-  bool isAudioMuted = false; // Audio mute state
+  bool isPaused = false;
 
-  // Entity scale factor based on screen size (smaller on mobile)
+  /// True once the first run is set up and the HUD can be shown.
+  final ValueNotifier<bool> runReady = ValueNotifier(false);
+  bool get hasLoaded => runReady.value;
+
+  /// Ticks about ten times a second while playing; the HUD listens to it.
+  final ValueNotifier<int> hudClock = ValueNotifier(0);
+
+  /// Latest message to show over the playfield.
+  final ValueNotifier<GameNotice?> notice = ValueNotifier(null);
+
+  /// Everything shrinks a little on narrow screens.
   double entityScale = 1.0;
 
-  // Enemy cache for performance (refreshed once per frame)
-  List<BaseEnemy> _cachedEnemies = [];
-  int _enemyCacheFrame = 0;
-  int _lastCacheFrame = -1;
-
-  // Game time tracking for rate limiting
+  /// Seconds played in this run, excluding pauses.
+  double get gameTime => _gameTime;
   double _gameTime = 0;
+  double _sinceHud = 0;
 
-  // Callbacks for Flutter UI
+  final List<BaseEnemy> _enemies = [];
+  final List<Loot> _loot = [];
+
   VoidCallback? onShowUpgrade;
-  VoidCallback? onHideUpgrade;
   VoidCallback? onShowGameOver;
-  VoidCallback? onReturnToMenu;
 
   @override
   Color backgroundColor() => const Color(0xFF000000);
@@ -100,278 +84,185 @@ class SpaceShooterGame extends FlameGame
   @override
   Future<void> onLoad() async {
     await super.onLoad();
-
-    // Initialize audio manager
     audioManager = AudioManager();
     await audioManager.initialize();
-
-    // Register all factories on first load
-    _registerFactories();
-
-    await initializeGame();
+    registerContent();
+    _startRun();
+    runReady.value = true;
   }
 
-  /// Register all enemy and weapon factories
-  /// This is called once when the game is loaded
-  void _registerFactories() {
-    // Register all enemies
-    TriangleEnemy.init();
-    SquareEnemy.init();
-    PentagonEnemy.init();
-    ScoutEnemy.init();
-    TankEnemy.init();
-    RangerEnemy.init();
-    KamikazeEnemy.init();
-    WeaverEnemy.init();
-    LancerEnemy.init();
-    SplinterEnemy.init();
+  // === Enemies and loot ===
 
-    // Register all bosses
-    ShielderBoss.init();
-    PrismBoss.init();
-    BerserkerBoss.init();
-    GunshipBoss.init();
-    SplitterBoss.init();
-    SummonerBoss.init();
-    VortexBoss.init();
-    FortressBoss.init();
-    ArchitectBoss.init();
-    NexusBoss.init();
+  /// Every enemy in the world, boss parts included. Don't modify.
+  List<BaseEnemy> get activeEnemies => _enemies;
 
-    // Register all weapons
-    PulseCannon.init();
-    PlasmaSpreader.init();
-    Railgun.init();
-    MissileLauncher.init();
-    LaserBeam.init();
-    ShotgunBlaster.init();
-    TeslaCoil.init();
+  Iterable<BaseEnemy> get activeBosses =>
+      _enemies.where((enemy) => enemy.isBoss && !enemy.isDying);
 
-    GameLogger.info('All factories registered successfully', tag: 'SpaceShooterGame');
+  void registerEnemy(BaseEnemy enemy) => _enemies.add(enemy);
+
+  void unregisterEnemy(BaseEnemy enemy) => _enemies.remove(enemy);
+
+  /// Called once by every enemy the player destroys.
+  void onEnemyKilled(BaseEnemy enemy) {
+    statsManager.recordKill(isBoss: enemy.isBoss);
+    comboManager.addKill();
+    player.onKill(enemy);
   }
 
-  /// Get cached enemy list (refreshed once per frame for performance)
-  /// Recursively finds all BaseEnemy instances, including nested children (e.g., boss cores)
-  List<BaseEnemy> get activeEnemies {
-    if (_enemyCacheFrame != _lastCacheFrame) {
-      _cachedEnemies = _findAllEnemiesRecursive(world)
-          .where((e) => e.isMounted)
-          .toList();
-      _lastCacheFrame = _enemyCacheFrame;
-    }
-    return _cachedEnemies;
-  }
-
-  /// Recursively find all BaseEnemy components in the tree
-  /// This allows bosses to have child enemies (e.g., HydraBoss cores)
-  List<BaseEnemy> _findAllEnemiesRecursive(Component root) {
-    final enemies = <BaseEnemy>[];
-
-    for (final child in root.children) {
-      // If this child is a BaseEnemy, add it
-      if (child is BaseEnemy) {
-        enemies.add(child);
+  /// Drop XP at [at], adding it to an orb that is already close by.
+  void dropXP(Vector2 at, int amount) {
+    const radius = BalanceConfig.lootMergeRadius;
+    for (final orb in _loot) {
+      if (orb.position.distanceToSquared(at) <= radius * radius) {
+        orb.xpValue += amount;
+        return;
       }
-
-      // Recursively search this child's children
-      enemies.addAll(_findAllEnemiesRecursive(child));
     }
-
-    return enemies;
+    final orb = Loot(position: at, xpValue: amount);
+    _loot.add(orb);
+    world.add(orb);
   }
 
-  /// Get current game time (for rate limiting)
-  double get gameTime => _gameTime;
+  void forgetLoot(Loot orb) => _loot.remove(orb);
+
+  void collectAllLoot() {
+    for (final orb in _loot) {
+      orb.collect();
+    }
+  }
+
+  // === Loop ===
 
   @override
   void update(double dt) {
-    _enemyCacheFrame++; // Increment frame counter for cache invalidation
-    _gameTime += dt; // Track game time
-    super.update(dt);
+    // After a stall, slow down instead of jumping everything forward.
+    final step = min(dt, BalanceConfig.maxFrameTime);
+    _gameTime += step;
+    super.update(step);
+    if (!hasLoaded) return;
 
-    // Manually update camera to follow player with no lag
-    if (player.isMounted) {
-      camera.viewfinder.position = player.position;
+    camera.viewfinder.position = player.position;
+    _sinceHud += step;
+    if (_sinceHud >= _hudInterval) {
+      _sinceHud = 0;
+      hudClock.value++;
     }
   }
 
   @override
   void onGameResize(Vector2 size) {
     super.onGameResize(size);
-
-    // Update camera viewport when game is resized to keep player centered
     camera.viewfinder.visibleGameSize = size;
     camera.viewport.position = size / 2;
   }
 
-  Future<void> initializeGame() async {
+  void _startRun() {
     isGameOver = false;
+    isPaused = false;
+    _gameTime = 0;
+    _enemies.clear();
+    _loot.clear();
+    entityScale = (size.x / 800.0).clamp(0.6, 1.0);
 
-    // Calculate entity scale based on screen size
-    // Smaller screens (mobile) get smaller entities
-    final screenWidth = size.x;
-    entityScale = (screenWidth / 800.0).clamp(0.6, 1.0);
-    GameLogger.info('Entity scale set to: $entityScale (screen width: $screenWidth)', tag: 'SpaceShooterGame');
-
-    // Initialize player in the center of the world with scaled size
     player = PlayerShip(position: Vector2.zero(), scale: entityScale);
-    world.add(player);
-
-    // Set up camera to follow player smoothly
-    camera.viewfinder.anchor = Anchor.center;
-    camera.viewfinder.visibleGameSize = size;
-    camera.viewport.anchor = Anchor.center;
-    camera.viewport.position = size / 2; // Center the viewport
-
-    // Use a fixed viewfinder that always keeps player centered
-    camera.viewfinder.position = player.position;
-    // Don't use camera.follow() as it can have lag
-
-    // Initialize star manager for infinite star spawning
-    starManager = StarManager(player: player);
-    world.add(starManager);
-
-    // Initialize managers
-    statsManager = StatsManager(game: this);
-    world.add(statsManager);
-
-    lootManager = LootManager(game: this);
-    world.add(lootManager);
-
-    levelManager = LevelManager(game: this);
-    world.add(levelManager);
-
+    effects = EffectsLayer();
+    buffs = BuffManager();
+    statsManager = StatsManager();
+    levelManager = LevelManager();
     comboManager = ComboManager();
-    world.add(comboManager);
+    enemyManager = EnemyManager(player: player)
+      ..onWaveComplete = collectAllLoot;
+    if (kDebugMode) debugManager = DebugManager(player: player);
 
-    // Only add debug manager in debug mode
-    if (kDebugMode) {
-      debugManager = DebugManager(player: player);
-      world.add(debugManager!);
-    }
+    world.addAll([
+      StarField(),
+      buffs,
+      statsManager,
+      levelManager,
+      comboManager,
+      enemyManager,
+      if (debugManager != null) debugManager!,
+      player,
+      effects,
+    ]);
 
-    enemyManager = EnemyManager(game: this, player: player);
-    // Set up wave complete callback for XP auto-collect
-    enemyManager.onWaveComplete = _onWaveComplete;
-    world.add(enemyManager);
+    camera.viewfinder
+      ..anchor = Anchor.center
+      ..visibleGameSize = size
+      ..position = player.position;
+    camera.viewport
+      ..anchor = Anchor.center
+      ..position = size / 2;
+    camera.viewport.add(EnemyIndicator());
+    if (_isTouchPlatform) camera.viewport.add(TouchJoystick());
 
-    // Add enemy indicator to show off-screen enemies
-    final enemyIndicator = EnemyIndicator();
-    camera.viewport.add(enemyIndicator);
-
-    // Add touch joystick for mobile/touch devices
-    if (_isMobilePlatform()) {
-      joystick = TouchJoystick();
-      camera.viewport.add(joystick!);
-    }
-
-    // Start spawning enemies
     enemyManager.startSpawning();
-
-    // Start background music (DISABLED - only sound effects enabled)
-    // await audioManager.playMusic(boss: false);
-
-    // Mark game as loaded
-    hasLoaded = true;
   }
 
-  /// Check if running on a mobile platform (runtime detection)
-  /// Works correctly for both native apps and web
-  /// On web, defaultTargetPlatform detects the browser's OS (iOS/Android for mobile browsers)
-  bool _isMobilePlatform() {
-    return defaultTargetPlatform == TargetPlatform.iOS ||
-           defaultTargetPlatform == TargetPlatform.android;
-  }
+  /// On the web this reports the browser's system, so phones count too.
+  bool get _isTouchPlatform =>
+      defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.android;
+
+  // === Input ===
 
   @override
   KeyEventResult onKeyEvent(
     KeyEvent event,
     Set<LogicalKeyboardKey> keysPressed,
   ) {
-    if (event is KeyDownEvent) {
-      player.handleKeyDown(event.logicalKey);
-    } else if (event is KeyUpEvent) {
-      player.handleKeyUp(event.logicalKey);
+    if (!hasLoaded || !PlayerShip.isMovementKey(event.logicalKey)) {
+      return KeyEventResult.ignored;
     }
+    if (event is KeyDownEvent) player.handleKeyDown(event.logicalKey);
+    if (event is KeyUpEvent) player.handleKeyUp(event.logicalKey);
     return KeyEventResult.handled;
   }
 
-  void pauseForUpgrade() {
-    // Pause the entire game engine using Flame's built-in pause
-    pauseEngine();
+  @override
+  void lifecycleStateChange(AppLifecycleState state) {
+    super.lifecycleStateChange(state);
+    // Keys released while the window is in the background are never reported.
+    if (hasLoaded && state != AppLifecycleState.resumed) player.clearInput();
+  }
+
+  // === Run state ===
+
+  void announce(GameNotice message) => notice.value = message;
+
+  void pause() {
+    if (isPaused) return;
     isPaused = true;
-    enemyManager.stopSpawning();
-    GameLogger.debug('Game paused for upgrade', tag: 'SpaceShooterGame');
-
-    // Trigger Flutter UI to show upgrade dialog
-    if (onShowUpgrade != null) {
-      onShowUpgrade!();
-    }
+    player.clearInput();
+    pauseEngine();
   }
 
-  void resumeFromUpgrade() {
-    // Resume the game engine and spawning
-    resumeEngine();
+  void resume() {
+    if (!isPaused || isGameOver) return;
     isPaused = false;
-    enemyManager.resumeSpawning();
-    GameLogger.debug('Game resumed from upgrade', tag: 'SpaceShooterGame');
+    resumeEngine();
+    levelManager.offerUpgradeIfReady();
   }
 
-  /// Called when a wave is completed - auto-collect all XP
-  void _onWaveComplete() {
-    GameLogger.event('Wave complete - auto-collecting all XP', tag: 'SpaceShooterGame');
-
-    // Get all loot in the world and start wave-end collection
-    final allLoot = world.children.whereType<Loot>();
-    for (final loot in allLoot) {
-      loot.startWaveEndCollection();
-    }
+  void showUpgrades() {
+    pause();
+    onShowUpgrade?.call();
   }
 
   void gameOver() {
     if (isGameOver) return;
     isGameOver = true;
-
-    // Pause the entire game engine using Flame's built-in pause
-    pauseEngine();
-    isPaused = true;
-    enemyManager.stopSpawning();
-
-    // Play game over sound and stop music
+    pause();
     audioManager.playGameOver();
-    audioManager.stopMusic();
-
-    // Trigger Flutter UI to show game over screen
-    if (onShowGameOver != null) {
-      onShowGameOver!();
-    }
+    onShowGameOver?.call();
   }
 
-  void returnToMainMenu() {
-    // This will be called from Flutter layer
-    GameLogger.info('Returning to main menu', tag: 'Game');
-
-    // Stop music when returning to menu
-    audioManager.stopMusic();
-
-    if (onReturnToMenu != null) {
-      onReturnToMenu!();
-    }
-  }
-
-  Future<void> restart() async {
-    // Resume the game engine if it was paused
-    resumeEngine();
-
-    // Reset flags
-    isGameOver = false;
-    isPaused = false;
-
-    // Remove all components from world and viewport
+  void restart() {
     world.removeAll(world.children);
     camera.viewport.removeAll(camera.viewport.children);
-
-    // Reinitialize the game
-    await initializeGame();
+    notice.value = null;
+    _startRun();
+    resumeEngine();
   }
 }

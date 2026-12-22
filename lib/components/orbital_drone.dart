@@ -1,139 +1,73 @@
 import 'dart:math';
 import 'dart:ui';
+
 import 'package:flame/components.dart';
-import 'package:flame/collisions.dart';
-import '../game/space_shooter_game.dart';
+
+import '../rendering/holographic.dart';
+import '../utils/targeting_system.dart';
 import 'base_rendered_component.dart';
 import 'bullet.dart';
 import 'player_ship.dart';
-import 'enemies/base_enemy.dart';
 
-/// Orbital drone that circles the player and shoots at enemies
+/// Drone that circles the player and shoots on its own.
 class OrbitalDrone extends BaseRenderedComponent {
-  final PlayerShip player;
-  final int index; // Which orbital this is (0, 1, 2, etc.)
-  final int totalOrbitals; // Total number of orbitals
-
-  double angle = 0;
-  double orbitRadius = 60.0;
-  double rotationSpeed = 2.0; // Radians per second
-  double shootTimer = 0;
-
   OrbitalDrone({
     required this.player,
     required this.index,
     required this.totalOrbitals,
-  }) : super(
-          position: Vector2.zero(),
-          size: Vector2.all(16),
-        ) {
-    // Evenly space orbitals around the player
-    angle = (index / totalOrbitals) * 2 * pi;
+  }) : _orbitAngle = index / totalOrbitals * 2 * pi,
+       // Spread the first shots so a full ring doesn't fire in one frame.
+       _shootTimer = index / totalOrbitals * player.shootInterval,
+       super(position: player.position.clone(), size: Vector2.all(14)) {
     anchor = Anchor.center;
   }
 
-  @override
-  Future<void> onLoad() async {
-    await super.onLoad();
+  static const double orbitRadius = 60;
+  static const double orbitSpeed = 2.0; // Radians per second
+  static const double damageShare = 0.5; // Of the player's damage
 
-    // Add collision detection
-    add(CircleHitbox(radius: size.x / 2));
-  }
+  final PlayerShip player;
+  final int index;
+  final int totalOrbitals;
+  double _orbitAngle;
+  double _shootTimer;
 
   @override
   void update(double dt) {
     super.update(dt);
+    _orbitAngle = (_orbitAngle + orbitSpeed * dt) % (2 * pi);
+    position.setValues(
+      player.position.x + cos(_orbitAngle) * orbitRadius,
+      player.position.y + sin(_orbitAngle) * orbitRadius,
+    );
 
-    // Rotate around the player
-    angle += rotationSpeed * dt;
-    if (angle > 2 * pi) {
-      angle -= 2 * pi;
-    }
-
-    // Calculate position relative to player
-    position = player.position +
-        Vector2(
-          cos(angle) * orbitRadius,
-          sin(angle) * orbitRadius,
-        );
-
-    // Shoot at nearby enemies using player's fire rate
-    shootTimer += dt;
-    final shootInterval = player.shootInterval; // Use player's fire rate
-    if (shootTimer >= shootInterval) {
-      shootTimer = 0;
-      _shootAtNearestEnemy();
-    }
-  }
-
-  void _shootAtNearestEnemy() {
-    // Find nearest enemy within range
-    const double shootRange = 300.0;
-    BaseEnemy? nearestEnemy;
-    double nearestDistance = shootRange;
-
-    // Use whereType to properly filter for BaseEnemy instances
-    for (final enemy in game.world.children.whereType<BaseEnemy>()) {
-      // Skip non-targetable enemies (e.g., invulnerable bosses)
-      if (!enemy.isTargetable) continue;
-
-      final distance = position.distanceTo(enemy.position);
-      if (distance < nearestDistance) {
-        nearestDistance = distance;
-        nearestEnemy = enemy;
-      }
-    }
-
-    // Shoot at nearest enemy if found
-    // Note: Bullet constructor automatically gets crit chance/damage from player
-    // and applies chain lightning/pierce based on player stats in collision handling
-    if (nearestEnemy != null) {
-      final direction = (nearestEnemy.position - position).normalized();
-      final bullet = Bullet(
+    _shootTimer += dt * game.buffs.fireSpeed;
+    if (_shootTimer < player.shootInterval) return;
+    final target = TargetingSystem.findNearestEnemy(
+      game: game,
+      fromPosition: position,
+      maxRange: player.targetRange,
+    );
+    if (target == null) return;
+    _shootTimer = 0;
+    game.world.add(
+      Bullet(
         position: position.clone(),
-        direction: direction,
-        baseDamage: player.damage * 0.5, // Orbitals do 50% player damage
+        direction: target.position - position,
+        damage: player.attackDamage * damageShare,
         speed: player.bulletSpeed,
-        homingStrength: player.homingStrength,
-      );
-      game.world.add(bullet);
-    }
+        color: Holo.teal,
+        diameter: 6,
+        homing: player.homingStrength,
+      ),
+    );
   }
 
   @override
-  void renderShape(Canvas canvas) {
-    // Draw orbital drone as a glowing circle
-    final paint = Paint()
-      ..color = const Color(0xFF00FFFF)
-      ..style = PaintingStyle.fill;
-
-    final glowPaint = Paint()
-      ..color = const Color(0xFF00FFFF).withValues(alpha: 0.3)
-      ..style = PaintingStyle.fill;
-
-    // Glow effect
-    canvas.drawCircle(
-      Offset(size.x / 2, size.y / 2),
-      size.x / 2 + 4,
-      glowPaint,
-    );
-
-    // Main body
-    canvas.drawCircle(
-      Offset(size.x / 2, size.y / 2),
-      size.x / 2,
-      paint,
-    );
-
-    // Core
-    final corePaint = Paint()
-      ..color = const Color(0xFFFFFFFF)
-      ..style = PaintingStyle.fill;
-
-    canvas.drawCircle(
-      Offset(size.x / 2, size.y / 2),
-      size.x / 4,
-      corePaint,
-    );
-  }
+  void renderShape(Canvas canvas) => Holo.drawOrb(
+    canvas,
+    Offset(size.x / 2, size.y / 2),
+    size.x / 2,
+    Holo.teal,
+  );
 }

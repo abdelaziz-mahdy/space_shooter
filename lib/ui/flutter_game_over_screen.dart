@@ -4,6 +4,7 @@ import '../services/score_service.dart';
 import '../services/leaderboard_service.dart';
 import '../config/env_config.dart';
 import '../managers/audio_manager.dart';
+import '../utils/game_logger.dart';
 
 class FlutterGameOverScreen extends StatefulWidget {
   final SpaceShooterGame game;
@@ -79,7 +80,7 @@ class _FlutterGameOverScreenState extends State<FlutterGameOverScreen> {
         });
       }
     } catch (e) {
-      print('[GameOver] Error predicting rank: $e');
+      GameLogger.debug('Error predicting rank: $e', tag: 'GameOver');
       setState(() {
         _isPredictingRank = false;
       });
@@ -101,7 +102,10 @@ class _FlutterGameOverScreenState extends State<FlutterGameOverScreen> {
     final timeAliveSeconds = statsManager.timeAlive;
 
     // Calculate score: kills * 10 + waves * 100 + time bonus
-    final score = (enemiesKilled * 10) + (wavesCompleted * 100) + timeAliveSeconds.toInt();
+    final score =
+        (enemiesKilled * 10) +
+        (wavesCompleted * 100) +
+        timeAliveSeconds.toInt();
 
     final gameScore = GameScore(
       score: score,
@@ -117,7 +121,7 @@ class _FlutterGameOverScreenState extends State<FlutterGameOverScreen> {
     setState(() {
       _localScoreSaved = true;
     });
-    print('[GameOver] Local score saved: $score');
+    GameLogger.debug('Local score saved: $score', tag: 'GameOver');
   }
 
   int _calculateScore() {
@@ -126,7 +130,9 @@ class _FlutterGameOverScreenState extends State<FlutterGameOverScreen> {
     final enemiesKilled = statsManager.enemiesKilled;
     final wavesCompleted = enemyManager.getCurrentWave() - 1;
     final timeAliveSeconds = statsManager.timeAlive;
-    return (enemiesKilled * 10) + (wavesCompleted * 100) + timeAliveSeconds.toInt();
+    return (enemiesKilled * 10) +
+        (wavesCompleted * 100) +
+        timeAliveSeconds.toInt();
   }
 
   Future<void> _submitToLeaderboard() async {
@@ -150,7 +156,8 @@ class _FlutterGameOverScreenState extends State<FlutterGameOverScreen> {
     // Check for valid characters (alphanumeric + spaces)
     if (!RegExp(r'^[a-zA-Z0-9\s]+$').hasMatch(playerName)) {
       setState(() {
-        _leaderboardError = 'Name can only contain letters, numbers, and spaces';
+        _leaderboardError =
+            'Name can only contain letters, numbers, and spaces';
       });
       return;
     }
@@ -229,7 +236,10 @@ class _FlutterGameOverScreenState extends State<FlutterGameOverScreen> {
                   const SizedBox(width: 20),
                   _buildStatCard('Kills', '${statsManager.enemiesKilled}'),
                   const SizedBox(width: 20),
-                  _buildStatCard('Waves', '${enemyManager.getCurrentWave() - 1}'),
+                  _buildStatCard(
+                    'Waves',
+                    '${enemyManager.getCurrentWave() - 1}',
+                  ),
                 ],
               ),
               const SizedBox(height: 30),
@@ -251,16 +261,16 @@ class _FlutterGameOverScreenState extends State<FlutterGameOverScreen> {
                       SizedBox(width: 10),
                       Text(
                         'Calculating rank...',
-                        style: TextStyle(
-                          color: Colors.white70,
-                          fontSize: 14,
-                        ),
+                        style: TextStyle(color: Colors.white70, fontSize: 14),
                       ),
                     ],
                   )
                 else if (_predictedRank != null)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 12,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFF222222),
                       borderRadius: BorderRadius.circular(10),
@@ -303,10 +313,7 @@ class _FlutterGameOverScreenState extends State<FlutterGameOverScreen> {
                   // Fallback when prediction fails - still show encouragement
                   const Text(
                     'Submit your score to see your global rank!',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 14,
-                    ),
+                    style: TextStyle(color: Colors.white70, fontSize: 14),
                   ),
                 const SizedBox(height: 20),
               ],
@@ -319,9 +326,14 @@ class _FlutterGameOverScreenState extends State<FlutterGameOverScreen> {
                     Navigator.of(context).pushNamed('/leaderboard');
                   },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF9370DB).withValues(alpha: 0.2),
+                    backgroundColor: const Color(
+                      0xFF9370DB,
+                    ).withValues(alpha: 0.2),
                     foregroundColor: const Color(0xFF9370DB),
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 12,
+                    ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                       side: const BorderSide(
@@ -333,10 +345,7 @@ class _FlutterGameOverScreenState extends State<FlutterGameOverScreen> {
                   icon: const Icon(Icons.leaderboard, size: 20),
                   label: const Text(
                     'VIEW LEADERBOARD',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                   ),
                 ),
                 const SizedBox(height: 20),
@@ -369,15 +378,22 @@ class _FlutterGameOverScreenState extends State<FlutterGameOverScreen> {
                         fillColor: const Color(0xFF333333),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: Color(0xFF00FFFF)),
+                          borderSide: const BorderSide(
+                            color: Color(0xFF00FFFF),
+                          ),
                         ),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: Color(0xFF00FFFF)),
+                          borderSide: const BorderSide(
+                            color: Color(0xFF00FFFF),
+                          ),
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: Color(0xFF00FFFF), width: 2),
+                          borderSide: const BorderSide(
+                            color: Color(0xFF00FFFF),
+                            width: 2,
+                          ),
                         ),
                         counterStyle: const TextStyle(color: Colors.grey),
                       ),
@@ -396,11 +412,16 @@ class _FlutterGameOverScreenState extends State<FlutterGameOverScreen> {
                   ],
                   const SizedBox(height: 16),
                   ElevatedButton(
-                    onPressed: _isSubmittingToLeaderboard ? null : _submitToLeaderboard,
+                    onPressed: _isSubmittingToLeaderboard
+                        ? null
+                        : _submitToLeaderboard,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF00FF00),
                       foregroundColor: Colors.black,
-                      padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 12),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 30,
+                        vertical: 12,
+                      ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
                       ),
@@ -465,7 +486,10 @@ class _FlutterGameOverScreenState extends State<FlutterGameOverScreen> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF00FFFF),
                       foregroundColor: Colors.black,
-                      padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 15),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 40,
+                        vertical: 15,
+                      ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
                       ),
@@ -487,7 +511,10 @@ class _FlutterGameOverScreenState extends State<FlutterGameOverScreen> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFFFF8800),
                       foregroundColor: Colors.black,
-                      padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 15),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 40,
+                        vertical: 15,
+                      ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
                       ),
@@ -521,10 +548,7 @@ class _FlutterGameOverScreenState extends State<FlutterGameOverScreen> {
         children: [
           Text(
             label,
-            style: const TextStyle(
-              color: Colors.white70,
-              fontSize: 14,
-            ),
+            style: const TextStyle(color: Colors.white70, fontSize: 14),
           ),
           const SizedBox(height: 4),
           Text(

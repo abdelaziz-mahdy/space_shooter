@@ -32,10 +32,7 @@ class SettingsDialog extends StatelessWidget {
         backgroundColor: Colors.black.withValues(alpha: 0.95),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16 * scale),
-          side: BorderSide(
-            color: const Color(0xFFFF6600),
-            width: 3 * scale,
-          ),
+          side: BorderSide(color: const Color(0xFFFF6600), width: 3 * scale),
         ),
         title: Text(
           'SURRENDER?',
@@ -48,10 +45,7 @@ class SettingsDialog extends StatelessWidget {
         ),
         content: Text(
           'Are you sure you want to surrender?\n\nYour current progress will be lost and you will receive a game over.',
-          style: TextStyle(
-            fontSize: 16 * scale,
-            color: Colors.white70,
-          ),
+          style: TextStyle(fontSize: 16 * scale, color: Colors.white70),
         ),
         actions: [
           TextButton(
@@ -79,10 +73,7 @@ class SettingsDialog extends StatelessWidget {
               foregroundColor: const Color(0xFFFF6600),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8 * scale),
-                side: const BorderSide(
-                  color: Color(0xFFFF6600),
-                  width: 2,
-                ),
+                side: const BorderSide(color: Color(0xFFFF6600), width: 2),
               ),
             ),
             child: Text(
@@ -107,7 +98,10 @@ class SettingsDialog extends StatelessWidget {
           // Calculate responsive scale based on screen width
           // Smaller scale for desktop (max 1.0), mobile can go up to 1.2
           final isMobile = constraints.maxWidth < 800;
-          final scale = (constraints.maxWidth / 800).clamp(0.6, isMobile ? 1.2 : 1.0);
+          final scale = (constraints.maxWidth / 800).clamp(
+            0.6,
+            isMobile ? 1.2 : 1.0,
+          );
           final dialogWidth = (400.0 * scale).clamp(280.0, 450.0);
 
           return Center(
@@ -178,7 +172,9 @@ class SettingsDialog extends StatelessWidget {
                       value: !isAudioMuted,
                       onChanged: (value) => onAudioMuteChanged(!value),
                       activeColor: const Color(0xFF00FFFF),
-                      activeTrackColor: const Color(0xFF00FFFF).withValues(alpha: 0.5),
+                      activeTrackColor: const Color(
+                        0xFF00FFFF,
+                      ).withValues(alpha: 0.5),
                     ),
                   ),
 
@@ -281,11 +277,7 @@ class SettingsDialog extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(
-            icon,
-            color: const Color(0xFF00FFFF),
-            size: 24 * scale,
-          ),
+          Icon(icon, color: const Color(0xFF00FFFF), size: 24 * scale),
           SizedBox(width: 12 * scale),
           Text(
             label,
@@ -325,10 +317,7 @@ class SettingsDialog extends StatelessWidget {
           ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(8 * scale),
-            side: BorderSide(
-              color: color,
-              width: 2,
-            ),
+            side: BorderSide(color: color, width: 2),
           ),
         ),
         child: Row(

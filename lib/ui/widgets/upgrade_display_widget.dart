@@ -48,7 +48,10 @@ class UpgradeDisplayWidget extends StatelessWidget {
   }
 
   /// Compact list with icon, name, and count badge
-  Widget _buildCompactList(List<MapEntry<String, int>> entries, List<Upgrade> allUpgrades) {
+  Widget _buildCompactList(
+    List<MapEntry<String, int>> entries,
+    List<Upgrade> allUpgrades,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: entries.map((entry) {
@@ -63,10 +66,7 @@ class UpgradeDisplayWidget extends StatelessWidget {
           child: Row(
             children: [
               // Icon
-              Text(
-                upgrade.icon,
-                style: TextStyle(fontSize: 16 * scale),
-              ),
+              Text(upgrade.icon, style: TextStyle(fontSize: 16 * scale)),
               SizedBox(width: 8 * scale),
               // Name
               Expanded(
@@ -114,7 +114,10 @@ class UpgradeDisplayWidget extends StatelessWidget {
   }
 
   /// Wrap layout for dialogs/details
-  Widget _buildWrap(List<MapEntry<String, int>> entries, List<Upgrade> allUpgrades) {
+  Widget _buildWrap(
+    List<MapEntry<String, int>> entries,
+    List<Upgrade> allUpgrades,
+  ) {
     return Wrap(
       spacing: 8 * scale,
       runSpacing: 8 * scale,
@@ -133,17 +136,12 @@ class UpgradeDisplayWidget extends StatelessWidget {
           decoration: BoxDecoration(
             color: rarityColor.withValues(alpha: 0.15),
             borderRadius: BorderRadius.circular(8 * scale),
-            border: Border.all(
-              color: rarityColor.withValues(alpha: 0.5),
-            ),
+            border: Border.all(color: rarityColor.withValues(alpha: 0.5)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                upgrade.icon,
-                style: TextStyle(fontSize: 16 * scale),
-              ),
+              Text(upgrade.icon, style: TextStyle(fontSize: 16 * scale)),
               SizedBox(width: 6 * scale),
               Text(
                 upgrade.name,
@@ -180,10 +178,7 @@ class UpgradeDisplayWidget extends StatelessWidget {
 
         // Wrap with tooltip if enabled
         if (showTooltip) {
-          return Tooltip(
-            message: upgrade.description,
-            child: widget,
-          );
+          return Tooltip(message: upgrade.description, child: widget);
         }
         return widget;
       }).toList(),
@@ -191,7 +186,10 @@ class UpgradeDisplayWidget extends StatelessWidget {
   }
 
   /// Grid layout for larger displays
-  Widget _buildGrid(List<MapEntry<String, int>> entries, List<Upgrade> allUpgrades) {
+  Widget _buildGrid(
+    List<MapEntry<String, int>> entries,
+    List<Upgrade> allUpgrades,
+  ) {
     return GridView.count(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -211,16 +209,11 @@ class UpgradeDisplayWidget extends StatelessWidget {
           decoration: BoxDecoration(
             color: rarityColor.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(8 * scale),
-            border: Border.all(
-              color: rarityColor.withValues(alpha: 0.3),
-            ),
+            border: Border.all(color: rarityColor.withValues(alpha: 0.3)),
           ),
           child: Row(
             children: [
-              Text(
-                upgrade.icon,
-                style: TextStyle(fontSize: 20 * scale),
-              ),
+              Text(upgrade.icon, style: TextStyle(fontSize: 20 * scale)),
               SizedBox(width: 8 * scale),
               Expanded(
                 child: Column(

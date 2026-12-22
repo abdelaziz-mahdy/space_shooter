@@ -5,10 +5,7 @@ import '../models/changelog.dart';
 class ChangelogDialog extends StatelessWidget {
   final List<ChangelogEntry> changelogs;
 
-  const ChangelogDialog({
-    super.key,
-    required this.changelogs,
-  });
+  const ChangelogDialog({super.key, required this.changelogs});
 
   @override
   Widget build(BuildContext context) {
@@ -76,10 +73,7 @@ class ChangelogDialog extends StatelessWidget {
               ),
               child: const Text(
                 'Got it!',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
             ),
           ],
@@ -107,7 +101,10 @@ class ChangelogDialog extends StatelessWidget {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: const Color(0xFF00FFFF),
                   borderRadius: BorderRadius.circular(6),
@@ -161,10 +158,7 @@ class ChangelogDialog extends StatelessWidget {
           Row(
             children: [
               if (section.emoji != null) ...[
-                Text(
-                  section.emoji!,
-                  style: const TextStyle(fontSize: 20),
-                ),
+                Text(section.emoji!, style: const TextStyle(fontSize: 20)),
                 const SizedBox(width: 8),
               ],
               Text(
@@ -180,32 +174,31 @@ class ChangelogDialog extends StatelessWidget {
           const SizedBox(height: 8),
 
           // Items
-          ...section.items.map((item) => Padding(
-                padding: const EdgeInsets.only(left: 16, bottom: 6),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      '•',
+          ...section.items.map(
+            (item) => Padding(
+              padding: const EdgeInsets.only(left: 16, bottom: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '•',
+                    style: TextStyle(color: Color(0xFF00FFFF), fontSize: 16),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      item,
                       style: TextStyle(
-                        color: Color(0xFF00FFFF),
-                        fontSize: 16,
+                        color: Colors.white.withValues(alpha: 0.9),
+                        fontSize: 14,
+                        height: 1.4,
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        item,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.9),
-                          fontSize: 14,
-                          height: 1.4,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              )),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );

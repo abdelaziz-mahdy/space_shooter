@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/services.dart' show rootBundle;
+import '../utils/game_logger.dart';
 
 /// Changelog entry model
 class ChangelogEntry {
@@ -57,11 +58,7 @@ class ChangelogSection {
   }
 
   Map<String, dynamic> toJson() {
-    return {
-      'title': title,
-      'emoji': emoji,
-      'items': items,
-    };
+    return {'title': title, 'emoji': emoji, 'items': items};
   }
 }
 
@@ -85,7 +82,10 @@ class ChangelogRepository {
 
       return _cachedChangelogs!;
     } catch (e) {
-      print('[ChangelogRepository] Error loading changelogs: $e');
+      GameLogger.debug(
+        'Error loading changelogs: $e',
+        tag: 'ChangelogRepository',
+      );
       return [];
     }
   }
@@ -102,7 +102,8 @@ class ChangelogRepository {
 
   /// Get all changelogs newer than a specific version
   static Future<List<ChangelogEntry>> getChangelogsSince(
-      String lastSeenVersion) async {
+    String lastSeenVersion,
+  ) async {
     final changelogs = await loadChangelogs();
 
     final lastSeenIndex = changelogs.indexWhere(

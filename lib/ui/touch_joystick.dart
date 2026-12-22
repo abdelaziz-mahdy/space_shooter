@@ -78,7 +78,8 @@ class TouchJoystick extends PositionComponent
       canvas.drawCircle(touchStartPosition!.toOffset(), maxOffset, outerPaint);
 
       // Draw inner stick/thumb
-      final thumbPosition = touchStartPosition! + (currentTouchOffset ?? Vector2.zero());
+      final thumbPosition =
+          touchStartPosition! + (currentTouchOffset ?? Vector2.zero());
       final innerPaint = Paint()
         ..color = const Color(0x88FFFFFF)
         ..style = PaintingStyle.fill;

@@ -1,396 +1,167 @@
 import 'dart:math';
 import 'dart:ui';
+
 import 'package:flame/collisions.dart';
 import 'package:flame/components.dart';
-import '../../utils/position_util.dart';
+
+import '../../config/enemy_catalog.dart';
 import '../../factories/enemy_factory.dart';
-import '../../config/enemy_spawn_config.dart';
-import '../enemies/base_enemy.dart';
-import '../player_ship.dart';
-import '../enemy_bullet.dart';
+import '../../rendering/holographic.dart';
+import '../../utils/every.dart';
+import '../enemies/enemy_guns.dart';
+import 'boss.dart';
 
-/// The Berserker Boss - Wave 35
-/// - Aggressive triangle shape (pointing down), blood red
-/// - Health: 480 + (wave * 70), Speed: 35 + (wave * 0.9) base
-/// - Contact damage: 30 base, scales with rage
-/// - Charges directly at player in straight lines
-/// - Enters rage mode at 60%, 35%, and 15% health
-/// - Each rage stack increases speed +50%, damage +50%, fire rate 2x, size +15%
-class BerserkerBoss extends BaseEnemy {
-  static const String ID = 'berserker';
-
-  // Base stats
-  static const double baseContactDamage = 30.0;
-  static const double bulletDamage = 20.0;
-  static const double bulletSpeed = 180.0;
-
-  // Movement behavior
-  static const double chargeSpeed = 1.0; // Multiplier during charge
-  static const double pauseDuration = 1.2; // Pause between charges
-  static const double chargeDuration = 2.5; // How long to charge
-
-  // Attack patterns
-  static const double pauseShootInterval = 0.3; // Fire rate during pause
-  static const double chargeTrailInterval = 0.15; // Bullet trail during charge
-  static const int pauseSpreadCount = 5; // Number of bullets in spread
-  static const double spreadAngle = pi / 4; // 45 degree spread
-
-  // Rage thresholds (percentage of max health)
-  static const List<double> rageThresholds = [0.60, 0.35, 0.15];
-
-  // Rage bonuses per stack
-  static const double rageSpeedMultiplier = 1.5; // +50% per stack
-  static const double rageDamageMultiplier = 1.5; // +50% per stack
-  static const double rageFireRateMultiplier = 2.0; // 2x per stack
-  static const double rageSizeMultiplier = 1.15; // +15% per stack
-
-  // State tracking
-  bool isCharging = false;
-  double stateTimer = 0;
-  Vector2? chargeDirection;
-  int rageLevel = 0;
-  double shootTimer = 0;
-
-  // Visual effects
-  double glowPulse = 0;
-
+/// Charges in straight lines and gets angrier as it loses health: every rage
+/// level makes it faster, stronger and bigger.
+class BerserkerBoss extends Boss {
   BerserkerBoss({
-    required Vector2 position,
-    required PlayerShip player,
-    required int wave,
+    required super.position,
+    required super.player,
+    required super.wave,
     double scale = 1.0,
-  }) : super(
-          position: position,
-          player: player,
-          wave: wave,
-          health: 480 + (wave * 70),
-          speed: 35 + (wave * 0.9),
-          lootValue: 43,
-          color: const Color(0xFF8B0000), // Blood red (DarkRed)
-          size: Vector2(45, 45) * scale,
-          contactDamage: baseContactDamage,
-        );
+  }) : _calmSize = 60 * scale,
+       super(
+         health: 480 + wave * 70,
+         speed: 90 + wave * 1.6,
+         lootValue: 43,
+         color: Holo.danger,
+         size: Vector2.all(60) * scale,
+         contactDamage: calmDamage,
+       );
+
+  static const String ID = 'berserker';
+  static const double calmDamage = 30;
+  static const double aimTime = 1.2;
+  static const double chargeTime = 2;
+
+  /// Health shares at which it gets angrier.
+  static const List<double> rageLevels = [0.6, 0.35, 0.15];
+  static const Shot _bolt = Shot(damage: 20, speed: 180);
+
+  final double _calmSize;
+  int rage = 0;
+  bool isCharging = false;
+  double _phaseLeft = aimTime;
+  final Vector2 _lane = Vector2(0, 1);
+  final Every _fire = Every(0.55);
 
   @override
-  Future<void> addHitbox() async {
-    // Triangle hitbox pointing down
-    final points = <Vector2>[
-      Vector2(size.x / 2, size.y), // Bottom point (down)
-      Vector2(0, 0), // Top-left
-      Vector2(size.x, 0), // Top-right
-    ];
-    add(PolygonHitbox(points));
-  }
-
-  /// Get current speed with rage multipliers
-  double getCurrentSpeed() {
-    final baseSpeed = getEffectiveSpeed();
-    final rageMultiplier = pow(rageSpeedMultiplier, rageLevel).toDouble();
-    return baseSpeed * rageMultiplier;
-  }
-
-  /// Get current contact damage with rage multipliers
-  double getCurrentContactDamage() {
-    final rageMultiplier = pow(rageDamageMultiplier, rageLevel).toDouble();
-    return baseContactDamage * rageMultiplier;
-  }
-
-  /// Get current size with rage multipliers
-  Vector2 getCurrentSize() {
-    final rageMultiplier = pow(rageSizeMultiplier, rageLevel).toDouble();
-    return Vector2(45, 45) * rageMultiplier;
-  }
-
-  /// Get current fire rate with rage multipliers
-  double getCurrentFireInterval(double baseInterval) {
-    final rageMultiplier = pow(rageFireRateMultiplier, rageLevel).toDouble();
-    return baseInterval / rageMultiplier;
-  }
+  Future<void> addHitbox() async => add(
+    PolygonHitbox([
+      Vector2(size.x / 2, 0),
+      Vector2(size.x, size.y * 0.9),
+      Vector2(0, size.y * 0.9),
+    ]),
+  );
 
   @override
-  void takeDamage(double damage, {bool isCrit = false, bool showDamageNumber = true}) {
-    final previousHealth = health;
-    super.takeDamage(damage, isCrit: isCrit, showDamageNumber: showDamageNumber);
-
-    // Check if crossed any rage thresholds
-    checkRageThresholds(previousHealth);
-  }
-
-  void checkRageThresholds(double previousHealth) {
-    final previousPercent = previousHealth / maxHealth;
-    final currentPercent = health / maxHealth;
-
-    for (int i = 0; i < rageThresholds.length; i++) {
-      final threshold = rageThresholds[i];
-
-      // Check if we crossed this threshold going downward
-      if (previousPercent > threshold && currentPercent <= threshold) {
-        enterRage();
-        print('[BerserkerBoss] Entered RAGE mode! Level: $rageLevel');
-        break; // Only one rage level per damage instance
-      }
+  void takeDamage(
+    double damage, {
+    bool isCrit = false,
+    bool showDamageNumber = true,
+  }) {
+    super.takeDamage(
+      damage,
+      isCrit: isCrit,
+      showDamageNumber: showDamageNumber,
+    );
+    while (!isDying &&
+        rage < rageLevels.length &&
+        healthShare <= rageLevels[rage]) {
+      _enrage();
     }
   }
 
-  void enterRage() {
-    rageLevel++;
-
-    // Update size immediately
-    size = getCurrentSize();
-
-    // Update contact damage field for collision handling
-    contactDamage = getCurrentContactDamage();
-
-    // Play rage sound effect if available
-    // TODO: Add rage sound effect
-
-    print('[BerserkerBoss] RAGE LEVEL $rageLevel! Speed: ${getCurrentSpeed()}, Damage: ${contactDamage}');
+  void _enrage() {
+    rage++;
+    contactDamage = calmDamage * (1 + 0.35 * rage);
+    size = Vector2.all(_calmSize * (1 + 0.15 * rage));
+    // The hitbox was built for the old size.
+    children.whereType<ShapeHitbox>().toList().forEach(
+      (box) => box.removeFromParent(),
+    );
+    addHitbox();
+    game.effects
+      ..word(position, 'RAGE!', color: Holo.danger, size: 24)
+      ..ring(position, size.x * 2.5, Holo.danger, life: 0.6, width: 7);
+    shootRing(_bolt, 8 + rage * 4);
   }
 
   @override
   void updateMovement(double dt) {
-    glowPulse += dt * 3;
-    stateTimer += dt;
-    shootTimer += dt;
-
+    _phaseLeft -= dt;
     if (isCharging) {
-      updateChargingBehavior(dt);
+      moveAlong(_lane, dt, pace: 2 + 0.5 * rage);
+      if (rage > 0 && _fire.tick(dt)) {
+        shoot(_bolt, Vector2(-_lane.y, _lane.x));
+        shoot(_bolt, Vector2(_lane.y, -_lane.x));
+      }
     } else {
-      updatePauseBehavior(dt);
+      _lane.setFrom(toPlayer);
+      if (_fire.tick(dt)) shootSpread(_bolt, _lane, 3 + rage, pi / 12);
     }
-  }
+    faceToward(_lane);
 
-  void updateChargingBehavior(double dt) {
-    // Continue charging in current direction
-    if (chargeDirection != null) {
-      position += chargeDirection! * getCurrentSpeed() * chargeSpeed * dt;
-
-      // Rotate to face charge direction
-      angle = atan2(chargeDirection!.y, chargeDirection!.x) + pi / 2;
-
-      // Leave bullet trail
-      final trailInterval = getCurrentFireInterval(chargeTrailInterval);
-      if (shootTimer >= trailInterval) {
-        shootBulletTrail();
-        shootTimer = 0;
-      }
-
-      // In rage mode, fire bullets in all directions while charging
-      if (rageLevel > 0 && shootTimer >= trailInterval * 0.5) {
-        shootOmnidirectional();
-      }
+    if (_phaseLeft <= 0) {
+      isCharging = !isCharging;
+      _phaseLeft = (isCharging ? chargeTime : aimTime) / (1 + 0.2 * rage);
     }
-
-    // Switch to pause after charge duration
-    if (stateTimer >= chargeDuration) {
-      isCharging = false;
-      stateTimer = 0;
-      chargeDirection = null;
-      shootTimer = 0;
-    }
-  }
-
-  void updatePauseBehavior(double dt) {
-    // Pause briefly and shoot spread at player
-    final shootInterval = getCurrentFireInterval(pauseShootInterval);
-    if (shootTimer >= shootInterval) {
-      shootSpread();
-      shootTimer = 0;
-    }
-
-    // Switch to charging after pause duration
-    if (stateTimer >= pauseDuration) {
-      isCharging = true;
-      stateTimer = 0;
-      shootTimer = 0;
-
-      // Set charge direction toward player
-      chargeDirection = PositionUtil.getDirectionTo(this, player);
-    }
-  }
-
-  /// Shoot 5-bullet spread during pause
-  void shootSpread() {
-    final directionToPlayer = PositionUtil.getDirectionTo(this, player);
-    final baseAngle = atan2(directionToPlayer.y, directionToPlayer.x);
-
-    // Calculate spread angles
-    final angleStep = spreadAngle / (pauseSpreadCount - 1);
-    final startAngle = baseAngle - (spreadAngle / 2);
-
-    for (int i = 0; i < pauseSpreadCount; i++) {
-      final angle = startAngle + (angleStep * i);
-      final direction = Vector2(cos(angle), sin(angle));
-
-      final bullet = EnemyBullet(
-        position: position.clone(),
-        direction: direction,
-        damage: bulletDamage,
-        speed: bulletSpeed,
-      );
-
-      game.world.add(bullet);
-    }
-
-    print('[BerserkerBoss] Fired spread shot ($pauseSpreadCount bullets)');
-  }
-
-  /// Shoot bullet trail during charge
-  void shootBulletTrail() {
-    if (chargeDirection == null) return;
-
-    // Shoot backwards while charging (trail effect)
-    final trailDirection = chargeDirection! * -1;
-
-    final bullet = EnemyBullet(
-      position: position.clone(),
-      direction: trailDirection,
-      damage: bulletDamage,
-      speed: bulletSpeed * 0.7, // Slower bullets for trail
-    );
-
-    game.world.add(bullet);
-  }
-
-  /// Shoot in all directions (rage mode)
-  void shootOmnidirectional() {
-    const directions = 8; // 8-way spread
-    final angleStep = (2 * pi) / directions;
-
-    for (int i = 0; i < directions; i++) {
-      final angle = angleStep * i;
-      final direction = Vector2(cos(angle), sin(angle));
-
-      final bullet = EnemyBullet(
-        position: position.clone(),
-        direction: direction,
-        damage: bulletDamage,
-        speed: bulletSpeed,
-      );
-
-      game.world.add(bullet);
-    }
-
-    print('[BerserkerBoss] Fired omnidirectional burst! ($directions bullets)');
   }
 
   @override
   void renderShape(Canvas canvas) {
-    // Calculate glow intensity based on rage level
-    final glowIntensity = 1.0 + (rageLevel * 0.3);
-    final pulseEffect = sin(glowPulse) * 0.2;
-
-    // Determine color intensity (brighter when enraged)
-    final colorIntensity = (glowIntensity + pulseEffect).clamp(0.0, 2.0);
-    final renderColor = Color.fromRGBO(
-      (color.red * colorIntensity).clamp(0, 255).toInt(),
-      (color.green * colorIntensity).clamp(0, 255).toInt(),
-      (color.blue * colorIntensity).clamp(0, 255).toInt(),
-      1.0,
-    );
-
-    // Draw glow effect when enraged
-    if (rageLevel > 0) {
-      final glowPaint = Paint()
-        ..color = renderColor.withValues(alpha: 0.4)
-        ..style = PaintingStyle.fill
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
-
-      final glowPath = Path();
-      glowPath.moveTo(size.x / 2, size.y + 5); // Bottom point (with glow expansion)
-      glowPath.lineTo(-5, -5); // Top-left
-      glowPath.lineTo(size.x + 5, -5); // Top-right
-      glowPath.close();
-
-      canvas.drawPath(glowPath, glowPaint);
-    }
-
-    // Draw main triangle
-    final paint = Paint()
-      ..color = renderColor
-      ..style = PaintingStyle.fill;
-
-    final strokePaint = Paint()
-      ..color = const Color(0xFFFFFFFF)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3;
-
-    final path = Path();
-    path.moveTo(size.x / 2, size.y); // Bottom point (pointing down)
-    path.lineTo(0, 0); // Top-left
-    path.lineTo(size.x, 0); // Top-right
-    path.close();
-
-    canvas.drawPath(path, paint);
-    canvas.drawPath(path, strokePaint);
-
-    // Draw rage indicator (stacks)
-    if (rageLevel > 0) {
-      final ragePaint = Paint()
-        ..color = const Color(0xFFFFFFFF)
-        ..style = PaintingStyle.fill;
-
-      // Draw rage level markers
-      final markerSize = 3.0;
-      final markerSpacing = 6.0;
-      final startX = (size.x / 2) - ((rageLevel - 1) * markerSpacing / 2);
-
-      for (int i = 0; i < rageLevel; i++) {
-        canvas.drawCircle(
-          Offset(startX + (i * markerSpacing), size.y / 2),
-          markerSize,
-          ragePaint,
-        );
-      }
-    }
-
-    // Draw charge indicator
-    if (isCharging && chargeDirection != null) {
-      final chargePaint = Paint()
-        ..color = const Color(0xFFFFFF00).withValues(alpha: 0.6)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3;
-
-      // Draw speed lines
-      for (int i = 1; i <= 3; i++) {
-        final offset = chargeDirection! * (-10.0 * i);
-        final trailPath = Path();
-        trailPath.moveTo(size.x / 2 + offset.x, size.y / 2 + offset.y);
-        trailPath.lineTo(size.x / 2 + offset.x - 5, size.y / 2 + offset.y);
-
-        canvas.drawPath(trailPath, chargePaint);
-      }
-    }
-
-    // Draw status effects
-    renderFreezeEffect(canvas);
-    renderBleedEffect(canvas);
-
-    // Draw health bar
-    renderHealthBar(canvas);
-  }
-
-  // Factory registration methods
-  static void registerFactory() {
-    EnemyFactory.register(ID, (player, wave, spawnPos, scale) {
-      return BerserkerBoss(
-        position: spawnPos,
-        player: player,
-        wave: wave,
-        scale: scale,
+    drawReticle(canvas);
+    if (!isCharging) {
+      final t = (1 - _phaseLeft / aimTime).clamp(0.0, 1.0);
+      Holo.drawLine(
+        canvas,
+        middle,
+        middle - Offset(0, 420 * t),
+        color: Holo.danger,
+        width: 3,
+        opacity: 0.2 + 0.5 * t,
       );
-    });
+    }
+    final w = size.x, h = size.y;
+    drawBody(
+      canvas,
+      '${ID}_$rage',
+      () => Path()
+        ..moveTo(w / 2, 0)
+        ..lineTo(w * 0.72, h * 0.5)
+        ..lineTo(w, h * 0.9)
+        ..lineTo(w / 2, h * 0.7)
+        ..lineTo(0, h * 0.9)
+        ..lineTo(w * 0.28, h * 0.5)
+        ..close(),
+      strokeWidth: 2 + rage * 0.6,
+    );
+    // One burning vent per rage level.
+    for (int i = 0; i < rage; i++) {
+      Holo.drawOrb(
+        canvas,
+        middle + Offset((i - (rage - 1) / 2) * 12, h * 0.05),
+        4 + sin(clock * 12 + i),
+        Holo.orange,
+      );
+    }
   }
 
-  static double getSpawnWeight(int wave) {
-    // Boss spawns at wave 35 only (for unique boss rotation)
-    // After wave 50, available in boss pool for multi-boss waves
-    if (wave == 35) return 1.0;
-    return 0.0;
-  }
-
-  static void init() {
-    registerFactory();
-    EnemySpawnConfig.registerSpawnWeight(ID, getSpawnWeight);
-  }
+  static void init() => EnemyFactory.register(
+    const BossInfo(
+      id: ID,
+      name: 'Berserker',
+      title: 'Fury Without End',
+      description: 'Charges in straight lines and gets angrier as it is hurt.',
+      tip: 'Dodge sideways, never backwards.',
+      color: Holo.danger,
+      waves: [35],
+    ),
+    (player, wave, position, scale) => BerserkerBoss(
+      position: position,
+      player: player,
+      wave: wave,
+      scale: scale,
+    ),
+  );
 }

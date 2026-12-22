@@ -1,170 +1,83 @@
 import 'dart:math';
 import 'dart:ui';
-import 'package:flame/collisions.dart';
+
 import 'package:flame/components.dart';
-import '../../utils/position_util.dart';
+
+import '../../config/enemy_catalog.dart';
 import '../../factories/enemy_factory.dart';
-import '../../config/enemy_spawn_config.dart';
-import 'base_enemy.dart';
-import '../player_ship.dart';
 import '../../rendering/holographic.dart';
+import 'chaser_enemy.dart';
 
-/// Tank Enemy: Slow, high health, damage reduction
-/// - Octagon shape, dark red, size 40x40
-/// - Health: 150 + (wave * 10), Speed: 20 + (wave * 0.5)
-/// - 30% damage reduction in takeDamage
-/// - 2% health regen per second after 3s without damage
-class TankEnemy extends BaseEnemy {
-  static const String ID = 'tank';
-  static const double damageReduction = 0.30; // 30% damage reduction
-  static const double regenRate = 0.02; // 2% per second
-  static const double regenDelay = 3.0; // 3 seconds without damage
-
-  double timeSinceLastDamage = 0;
-
+/// Armoured: takes less damage and repairs itself when left alone.
+class TankEnemy extends ChaserEnemy {
   TankEnemy({
-    required Vector2 position,
-    required PlayerShip player,
-    required int wave,
+    required super.position,
+    required super.player,
+    required super.wave,
     double scale = 1.0,
   }) : super(
-          position: position,
-          player: player,
-          wave: wave,
-          health: 150 + (wave * 10.0),
-          speed: 25 + (wave * 0.625), // Increased from 20 + (wave * 0.5) (25% increase)
-          lootValue: 3,
-          color: const Color(0xFF8B0000), // Dark red
-          size: Vector2(40, 40) * scale,
-          contactDamage: 20.0,
-        );
+         health: 150 + wave * 10.0,
+         speed: 25 + wave * 0.625,
+         lootValue: 3,
+         color: Holo.blue,
+         size: Vector2.all(40) * scale,
+         sides: 8,
+         contactDamage: 20,
+       );
+
+  static const String ID = 'tank';
+  static const double armor = 0.3;
+  static const double repairPerSecond = 0.02;
+  static const double repairDelay = 3;
+
+  static final Paint _core = Paint();
+  double _sinceHit = 0;
+
+  bool get isRepairing => _sinceHit >= repairDelay && health < maxHealth;
 
   @override
-  Future<void> addHitbox() async {
-    // Octagon shape hitbox
-    final sides = 8;
-    final points = <Vector2>[];
-    final centerX = size.x / 2;
-    final centerY = size.y / 2;
-
-    for (int i = 0; i < sides; i++) {
-      final angle = (i * 2 * pi / sides) - pi / 2;
-      points.add(Vector2(
-        centerX + cos(angle) * size.x / 2,
-        centerY + sin(angle) * size.y / 2,
-      ));
-    }
-
-    add(PolygonHitbox(points));
-  }
+  double get strokeWidth => 2;
 
   @override
   double modifyIncomingDamage(double damage) {
-    // Apply damage reduction
-    return damage * (1 - damageReduction);
-  }
-
-  @override
-  void takeDamage(double damage, {bool isCrit = false, bool showDamageNumber = true}) {
-    super.takeDamage(damage, isCrit: isCrit, showDamageNumber: showDamageNumber);
-    // Reset regeneration timer when damaged
-    timeSinceLastDamage = 0;
+    _sinceHit = 0;
+    return damage * (1 - armor);
   }
 
   @override
   void updateMovement(double dt) {
-    // Simple straight movement towards player
-    final direction = PositionUtil.getDirectionTo(this, player);
-    position += direction * getEffectiveSpeed() * dt;
-
-    // Rotate to face movement direction
-    angle = atan2(direction.y, direction.x) + pi / 2;
-
-    // Handle health regeneration
-    timeSinceLastDamage += dt;
-
-    if (timeSinceLastDamage >= regenDelay) {
-      final regenAmount = maxHealth * regenRate * dt;
-      health = (health + regenAmount).clamp(0, maxHealth);
+    super.updateMovement(dt);
+    _sinceHit += dt;
+    if (isRepairing) {
+      health = min(maxHealth, health + maxHealth * repairPerSecond * dt);
     }
   }
 
   @override
   void renderShape(Canvas canvas) {
-    // Draw octagon from top-left coordinate system
-    final sides = 8;
-    final path = Path();
-    final centerX = size.x / 2;
-    final centerY = size.y / 2;
-
-    for (int i = 0; i < sides; i++) {
-      final angle = (i * 2 * pi / sides) - pi / 2;
-      final x = centerX + cos(angle) * size.x / 2;
-      final y = centerY + sin(angle) * size.y / 2;
-
-      if (i == 0) {
-        path.moveTo(x, y);
-      } else {
-        path.lineTo(x, y);
-      }
-    }
-    path.close();
-
-    Holo.drawShape(canvas, path, color: Holo.blue, strokeWidth: 2.0);
-
-    // Draw armor indicator (small shield symbol)
-    if (timeSinceLastDamage < regenDelay) {
-      // Draw damage reduction indicator
-      final armorPaint = Paint()
-        ..color = const Color(0xFFFFFFFF).withValues(alpha: 0.3)
-        ..style = PaintingStyle.fill;
-
-      canvas.drawCircle(
-        Offset(size.x / 2, size.y / 2),
-        size.x / 4,
-        armorPaint,
-      );
-    } else {
-      // Draw regeneration indicator
-      final regenPaint = Paint()
-        ..color = const Color(0xFF00FF00).withValues(alpha: 0.4)
-        ..style = PaintingStyle.fill;
-
-      canvas.drawCircle(
-        Offset(size.x / 2, size.y / 2),
-        size.x / 4,
-        regenPaint,
-      );
-    }
-
-    // Draw status effects
-    renderFreezeEffect(canvas);
-    renderBleedEffect(canvas);
-
-    // Draw health bar
-    renderHealthBar(canvas);
+    super.renderShape(canvas);
+    final center = Offset(size.x / 2, size.y / 2);
+    canvas.drawCircle(
+      center,
+      size.x / 4,
+      _core
+        ..color = (isRepairing ? Holo.green : Holo.white).withValues(
+          alpha: 0.35,
+        ),
+    );
   }
 
-  // Factory registration methods
-  static void registerFactory() {
-    EnemyFactory.register(ID, (player, wave, spawnPos, scale) {
-      return TankEnemy(
-        position: spawnPos,
-        player: player,
-        wave: wave,
-        scale: scale,
-      );
-    });
-  }
-
-  static double getSpawnWeight(int wave) {
-    // Introduced from wave 5 onwards
-    if (wave < 5) return 0.0;
-    return 1.0 + (wave * 0.08);
-  }
-
-  static void init() {
-    registerFactory();
-    EnemySpawnConfig.registerSpawnWeight(ID, getSpawnWeight);
-  }
+  static void init() => EnemyFactory.register(
+    EnemyInfo(
+      id: ID,
+      name: 'Bulwark',
+      description:
+          'Armour stops ${(armor * 100).round()}% of every hit. Its core turns green while it repairs.',
+      tip: 'Keep hitting it. It only repairs when left alone.',
+      color: Holo.blue,
+      spawnWeight: (wave) => wave < 5 ? 0 : 1.0 + wave * 0.08,
+    ),
+    (player, wave, position, scale) =>
+        TankEnemy(position: position, player: player, wave: wave, scale: scale),
+  );
 }

@@ -1,20 +1,13 @@
+import 'dart:math';
+
 import 'package:flame/components.dart';
+
+import '../components/enemies/base_enemy.dart';
 import '../components/player_ship.dart';
 
-/// Abstract base class for all weapons
+/// Base class for all weapons. A weapon owns its cooldown, so each one fires
+/// at its own real rate.
 abstract class Weapon {
-  final String id;
-  final String name;
-  final String description;
-
-  // Multipliers that affect base weapon stats
-  double damageMultiplier;
-  double fireRateMultiplier;
-  double projectileSpeedMultiplier;
-
-  // Cooldown tracking
-  double cooldownTimer = 0;
-
   Weapon({
     required this.id,
     required this.name,
@@ -24,79 +17,61 @@ abstract class Weapon {
     this.projectileSpeedMultiplier = 1.0,
   });
 
-  /// Fire the weapon
-  /// [player] - The player ship firing the weapon
-  /// [targetDirection] - Direction to fire (normalized vector)
-  /// [targetEnemy] - Optional target for homing/tracking weapons
-  void fire(
-    PlayerShip player,
-    Vector2 targetDirection,
-    PositionComponent? targetEnemy,
-  );
+  final String id;
+  final String name;
+  final String description;
 
-  /// Update weapon state (cooldowns, etc.)
-  void update(double dt) {
-    if (cooldownTimer > 0) {
-      cooldownTimer -= dt;
-    }
+  /// Share of the player's damage each hit deals.
+  final double damageMultiplier;
+
+  /// Multiplies the time between shots; above 1 is slower.
+  final double fireRateMultiplier;
+  final double projectileSpeedMultiplier;
+
+  double _cooldown = 0;
+
+  /// Fire once along [direction] (normalized) at [target].
+  void fire(PlayerShip player, Vector2 direction, BaseEnemy target);
+
+  void update(double dt) => _cooldown = max(-dt, _cooldown - dt);
+
+  bool get isReady => _cooldown <= 0;
+
+  /// Carries over the leftover time, so fast weapons keep their exact rate.
+  void startCooldown(PlayerShip player) => _cooldown += getInterval(player);
+
+  double getInterval(PlayerShip player) =>
+      player.shootInterval * fireRateMultiplier;
+
+  double getDamage(PlayerShip player) =>
+      player.attackDamage * damageMultiplier * player.game.buffs.damage;
+
+  double getProjectileSpeed(PlayerShip player) =>
+      player.bulletSpeed * projectileSpeedMultiplier;
+
+  /// World position of the ship's nose.
+  static Vector2 muzzle(PlayerShip player) =>
+      player.position +
+      Vector2(sin(player.angle), -cos(player.angle)) * (player.size.y / 2);
+
+  /// [count] directions fanned around [direction], [gap] radians apart.
+  /// An odd count has one shot dead centre; an even count straddles it.
+  static List<Vector2> fan(Vector2 direction, int count, double gap) {
+    final base = atan2(direction.y, direction.x);
+    return List.generate(count, (i) {
+      final angle = base + (i - (count - 1) / 2) * gap;
+      return Vector2(cos(angle), sin(angle));
+    });
   }
 
-  /// Check if weapon is ready to fire
-  bool canFire() {
-    return cooldownTimer <= 0;
-  }
+  /// Description plus the numbers that differ from the basic cannon.
+  String getDetailedDescription() => [
+    description,
+    if (damageMultiplier != 1.0) '${_trim(damageMultiplier)}x damage',
+    if (fireRateMultiplier != 1.0)
+      '${_trim(1 / fireRateMultiplier)}x fire rate',
+  ].join('\n');
 
-  /// Get the actual fire rate based on player stats and weapon multiplier
-  double getFireRate(PlayerShip player) {
-    return player.shootInterval * fireRateMultiplier;
-  }
-
-  /// Get the actual damage based on player stats and weapon multiplier
-  double getDamage(PlayerShip player) {
-    // Calculate final damage by combining:
-    // 1. player.damage - Base damage stat (e.g., 10)
-    // 2. this.damageMultiplier - Weapon-specific multiplier (e.g., Railgun = 4.0x, Plasma = 0.6x)
-    // 3. player.damageMultiplier - Player global multiplier from upgrades (e.g., Bullet Storm = 0.85x)
-    var damage = player.damage * this.damageMultiplier * player.damageMultiplier;
-
-    // Apply berserk bonus (low health damage boost)
-    if (player.isBerserk) {
-      damage *= player.berserkMultiplier;
-    }
-
-    return damage;
-  }
-
-  /// Get the actual projectile speed based on player stats and weapon multiplier
-  double getProjectileSpeed(PlayerShip player) {
-    return player.bulletSpeed * projectileSpeedMultiplier;
-  }
-
-  /// Reset cooldown after firing
-  void resetCooldown(PlayerShip player) {
-    cooldownTimer = getFireRate(player);
-  }
-
-  /// Get detailed description including multipliers
-  String getDetailedDescription() {
-    final parts = <String>[description];
-
-    // Add damage multiplier info
-    if (damageMultiplier != 1.0) {
-      parts.add('${damageMultiplier}x damage');
-    }
-
-    // Add fire rate info
-    if (fireRateMultiplier != 1.0) {
-      final fireRatePct = (1.0 / fireRateMultiplier * 100).toStringAsFixed(0);
-      parts.add('$fireRatePct% fire rate');
-    }
-
-    // Add speed info if different
-    if (projectileSpeedMultiplier != 1.0) {
-      parts.add('${projectileSpeedMultiplier}x speed');
-    }
-
-    return parts.join('\n');
-  }
+  static String _trim(double value) =>
+      value.toStringAsFixed(1).replaceAll(RegExp(r'\.0$'), '');
 }

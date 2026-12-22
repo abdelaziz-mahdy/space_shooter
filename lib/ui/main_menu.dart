@@ -4,6 +4,7 @@ import '../services/version_service.dart';
 import '../models/changelog.dart';
 import 'leaderboard_screen.dart';
 import 'changelog_dialog.dart';
+import '../utils/game_logger.dart';
 
 class MainMenu extends StatefulWidget {
   const MainMenu({super.key});
@@ -27,8 +28,9 @@ class _MainMenuState extends State<MainMenu> {
       // Check if there's a new version
       if (versionService.hasNewVersion()) {
         final lastSeenVersion = versionService.getLastSeenVersion()!;
-        final changelogs =
-            await ChangelogRepository.getChangelogsSince(lastSeenVersion);
+        final changelogs = await ChangelogRepository.getChangelogsSince(
+          lastSeenVersion,
+        );
 
         if (changelogs.isNotEmpty && mounted) {
           // Show changelog dialog after a short delay (let UI settle)
@@ -48,7 +50,7 @@ class _MainMenuState extends State<MainMenu> {
         await versionService.markAsLaunched();
       }
     } catch (e) {
-      print('[MainMenu] Error checking for updates: $e');
+      GameLogger.debug('Error checking for updates: $e', tag: 'MainMenu');
     }
   }
 
@@ -59,9 +61,9 @@ class _MainMenuState extends State<MainMenu> {
 
   void _openLeaderboard(BuildContext context) {
     AudioManager().playButtonClick();
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (context) => const LeaderboardScreen()),
-    );
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (context) => const LeaderboardScreen()));
   }
 
   @override
@@ -98,10 +100,7 @@ class _MainMenuState extends State<MainMenu> {
                           fontWeight: FontWeight.bold,
                           color: Colors.white,
                           shadows: const [
-                            Shadow(
-                              color: Color(0xFF00FFFF),
-                              blurRadius: 20,
-                            ),
+                            Shadow(color: Color(0xFF00FFFF), blurRadius: 20),
                           ],
                         ),
                       ),
@@ -141,10 +140,7 @@ class _MainMenuState extends State<MainMenu> {
                       // Leaderboard Button
                       OutlinedButton.icon(
                         onPressed: () => _openLeaderboard(context),
-                        icon: Icon(
-                          Icons.emoji_events,
-                          size: 24 * scale,
-                        ),
+                        icon: Icon(Icons.emoji_events, size: 24 * scale),
                         label: const Text('LEADERBOARD'),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: const Color(0xFFFFD700),

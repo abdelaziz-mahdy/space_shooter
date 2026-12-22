@@ -17,7 +17,8 @@ class GameScreen extends StatefulWidget {
   State<GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateMixin {
+class _GameScreenState extends State<GameScreen>
+    with SingleTickerProviderStateMixin {
   late SpaceShooterGame game;
   bool _showUpgradeDialog = false;
   bool _showGameOver = false;
@@ -171,7 +172,8 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
         autofocus: true,
         onKeyEvent: (node, event) {
           // Toggle stats panel with TAB key
-          if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.tab) {
+          if (event is KeyDownEvent &&
+              event.logicalKey == LogicalKeyboardKey.tab) {
             _toggleStatsPanel();
             return KeyEventResult.handled;
           }
@@ -192,7 +194,9 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       const CircularProgressIndicator(
-                        valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF00FFFF)),
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          Color(0xFF00FFFF),
+                        ),
                         strokeWidth: 4,
                       ),
                       const SizedBox(height: 24),
@@ -216,17 +220,17 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
 
             // HUD overlay (always visible during gameplay) - AFTER ComboMeter so it's on top
             if (!_showGameOver && game.hasLoaded)
-              FlutterHUD(
-                game: game,
-                onSettingsPressed: _toggleSettingsDialog,
-              ),
+              FlutterHUD(game: game, onSettingsPressed: _toggleSettingsDialog),
 
             // Testing Ground overlay (debug/testing menu)
             if (!_showGameOver && !_showUpgradeDialog && game.hasLoaded)
               TestingGroundOverlay(game: game),
 
             // Stats Panel (toggleable with TAB key or from settings)
-            if (!_showGameOver && !_showUpgradeDialog && !_showSettingsDialog && game.hasLoaded)
+            if (!_showGameOver &&
+                !_showUpgradeDialog &&
+                !_showSettingsDialog &&
+                game.hasLoaded)
               StatsPanel(
                 game: game,
                 isVisible: _showStatsPanel,
@@ -234,7 +238,10 @@ class _GameScreenState extends State<GameScreen> with SingleTickerProviderStateM
               ),
 
             // Settings Dialog
-            if (!_showGameOver && !_showUpgradeDialog && _showSettingsDialog && game.hasLoaded)
+            if (!_showGameOver &&
+                !_showUpgradeDialog &&
+                _showSettingsDialog &&
+                game.hasLoaded)
               SettingsDialog(
                 game: game,
                 onClose: _toggleSettingsDialog,

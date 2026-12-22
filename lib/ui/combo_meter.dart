@@ -130,10 +130,7 @@ class ComboMeter extends StatelessWidget {
                 child: Container(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
-                      colors: [
-                        comboColor,
-                        comboColor.withValues(alpha: 0.6),
-                      ],
+                      colors: [comboColor, comboColor.withValues(alpha: 0.6)],
                     ),
                   ),
                 ),

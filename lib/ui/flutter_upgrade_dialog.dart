@@ -40,7 +40,8 @@ class _FlutterUpgradeDialogState extends State<FlutterUpgradeDialog> {
         builder: (context, constraints) {
           // Percentage-based responsive sizing (follows claude.md principles)
           final titleSize = constraints.maxWidth * 0.05; // 5% of screen width
-          final subtitleSize = constraints.maxWidth * 0.025; // 2.5% of screen width
+          final subtitleSize =
+              constraints.maxWidth * 0.025; // 2.5% of screen width
 
           return Center(
             child: Column(
@@ -66,7 +67,8 @@ class _FlutterUpgradeDialogState extends State<FlutterUpgradeDialog> {
                 // Use Expanded for responsive layout without manual calculations
                 Padding(
                   padding: EdgeInsets.symmetric(
-                    horizontal: constraints.maxWidth * 0.08, // 8% padding on each side
+                    horizontal:
+                        constraints.maxWidth * 0.08, // 8% padding on each side
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -75,7 +77,9 @@ class _FlutterUpgradeDialogState extends State<FlutterUpgradeDialog> {
                       return Expanded(
                         child: Padding(
                           padding: EdgeInsets.symmetric(
-                            horizontal: constraints.maxWidth * 0.02, // 2% spacing between cards
+                            horizontal:
+                                constraints.maxWidth *
+                                0.02, // 2% spacing between cards
                           ),
                           child: UpgradeCardWidget(
                             upgrade: upgrades[index],
@@ -149,7 +153,8 @@ class _UpgradeCardWidgetState extends State<UpgradeCardWidget> {
       child: GestureDetector(
         onTap: widget.onSelected,
         child: AspectRatio(
-          aspectRatio: 0.7, // Card aspect ratio (taller cards for more text space)
+          aspectRatio:
+              0.7, // Card aspect ratio (taller cards for more text space)
           child: LayoutBuilder(
             builder: (context, constraints) {
               // Responsive font sizes based on available width
@@ -177,10 +182,7 @@ class _UpgradeCardWidgetState extends State<UpgradeCardWidget> {
                           : const Color(0xFF222222),
                     ],
                   ),
-                  border: Border.all(
-                    color: rarityColor,
-                    width: borderWidth,
-                  ),
+                  border: Border.all(color: rarityColor, width: borderWidth),
                   borderRadius: BorderRadius.circular(cardWidth * 0.05),
                   boxShadow: rarity != UpgradeRarity.common
                       ? [
@@ -207,7 +209,9 @@ class _UpgradeCardWidgetState extends State<UpgradeCardWidget> {
                           ),
                           decoration: BoxDecoration(
                             color: rarityColor.withValues(alpha: 0.3),
-                            borderRadius: BorderRadius.circular(cardWidth * 0.03),
+                            borderRadius: BorderRadius.circular(
+                              cardWidth * 0.03,
+                            ),
                             border: Border.all(
                               color: rarityColor.withValues(alpha: 0.6),
                               width: 1,

@@ -136,7 +136,9 @@ class _TestingGroundOverlayState extends State<TestingGroundOverlay> {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 8),
           decoration: BoxDecoration(
-            color: isSelected ? Colors.purple.withValues(alpha: 0.5) : Colors.transparent,
+            color: isSelected
+                ? Colors.purple.withValues(alpha: 0.5)
+                : Colors.transparent,
             border: Border(
               bottom: BorderSide(
                 color: isSelected ? Colors.purple : Colors.transparent,
@@ -193,7 +195,9 @@ class _TestingGroundOverlayState extends State<TestingGroundOverlay> {
                 style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
                   hintText: 'Enter wave number',
-                  hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.5)),
+                  hintStyle: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.5),
+                  ),
                   filled: true,
                   fillColor: Colors.white.withValues(alpha: 0.1),
                   border: OutlineInputBorder(
@@ -328,7 +332,11 @@ class _TestingGroundOverlayState extends State<TestingGroundOverlay> {
         const SizedBox(height: 16),
         const Text(
           'Tap = apply once, Long press = apply 5x',
-          style: TextStyle(color: Colors.white60, fontSize: 10, fontStyle: FontStyle.italic),
+          style: TextStyle(
+            color: Colors.white60,
+            fontSize: 10,
+            fontStyle: FontStyle.italic,
+          ),
         ),
 
         const SizedBox(height: 16),
@@ -396,11 +404,7 @@ class _TestingGroundOverlayState extends State<TestingGroundOverlay> {
           ],
         ),
         const SizedBox(height: 6),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: children,
-        ),
+        Wrap(spacing: 6, runSpacing: 6, children: children),
       ],
     );
   }
@@ -464,7 +468,9 @@ class _TestingGroundOverlayState extends State<TestingGroundOverlay> {
                   : Colors.grey.withValues(alpha: 0.6),
               foregroundColor: Colors.white,
             ),
-            child: Text(debugManager!.showHitboxes ? 'Hitboxes ON' : 'Hitboxes OFF'),
+            child: Text(
+              debugManager!.showHitboxes ? 'Hitboxes ON' : 'Hitboxes OFF',
+            ),
           ),
         ),
 
@@ -473,7 +479,10 @@ class _TestingGroundOverlayState extends State<TestingGroundOverlay> {
         const SizedBox(height: 8),
 
         // Add XP buttons
-        const Text('Add XP:', style: TextStyle(color: Colors.white70, fontSize: 12)),
+        const Text(
+          'Add XP:',
+          style: TextStyle(color: Colors.white70, fontSize: 12),
+        ),
         const SizedBox(height: 4),
         Wrap(
           spacing: 8,
@@ -489,7 +498,10 @@ class _TestingGroundOverlayState extends State<TestingGroundOverlay> {
         const SizedBox(height: 12),
 
         // Add loot buttons
-        const Text('Add Loot:', style: TextStyle(color: Colors.white70, fontSize: 12)),
+        const Text(
+          'Add Loot:',
+          style: TextStyle(color: Colors.white70, fontSize: 12),
+        ),
         const SizedBox(height: 4),
         Wrap(
           spacing: 8,
@@ -506,15 +518,23 @@ class _TestingGroundOverlayState extends State<TestingGroundOverlay> {
         _buildSectionTitle('Player Stats'),
         const SizedBox(height: 8),
 
-        _buildStatRow('HP', '${player.health.toInt()}/${player.maxHealth.toInt()}'),
+        _buildStatRow(
+          'HP',
+          '${player.health.toInt()}/${player.maxHealth.toInt()}',
+        ),
         _buildStatRow('Level', '${widget.game.levelManager.currentLevel}'),
         _buildStatRow('Damage', '${player.damage.toInt()}'),
-        _buildStatRow('Fire Rate', '${player.shootInterval.toStringAsFixed(2)}s'),
+        _buildStatRow(
+          'Fire Rate',
+          '${player.shootInterval.toStringAsFixed(2)}s',
+        ),
         _buildStatRow('Speed', '${player.moveSpeed.toInt()}'),
 
         if (player.appliedUpgrades.isNotEmpty) ...[
           const SizedBox(height: 20),
-          _buildSectionTitle('Applied Upgrades (${player.appliedUpgrades.values.fold(0, (sum, count) => sum + count)})'),
+          _buildSectionTitle(
+            'Applied Upgrades (${player.appliedUpgrades.values.fold(0, (sum, count) => sum + count)})',
+          ),
           const SizedBox(height: 8),
           Container(
             constraints: const BoxConstraints(maxHeight: 120),
@@ -645,7 +665,11 @@ class _TestingGroundOverlayState extends State<TestingGroundOverlay> {
           ),
           Text(
             value,
-            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+            ),
           ),
         ],
       ),

@@ -1,114 +1,59 @@
 import 'dart:math';
+
 import 'package:flame/components.dart';
+
+import '../config/weapon_unlock_config.dart';
 import '../game/space_shooter_game.dart';
 import '../upgrades/upgrade.dart';
-import '../config/weapon_unlock_config.dart';
+import '../upgrades/upgrade_factory.dart';
 
+/// XP, levels and the upgrades offered on each level.
 class LevelManager extends Component with HasGameReference<SpaceShooterGame> {
-  /// Maximum number of weapon unlocks that can appear in a single upgrade selection.
-  /// Capped at 1 so a level-up never offers two weapons at once (issue #36.5) and
-  /// always leaves room for stat upgrades.
+  /// A level-up never offers two new weapons at once.
   static const int maxWeaponUpgradesPerSelection = 1;
+  static const double _growth = 1.2;
 
   int currentLevel = 1;
   int currentXP = 0;
   int xpToNextLevel = 10;
+  double _fraction = 0;
 
-  LevelManager({required SpaceShooterGame game});
+  /// Everything that multiplies XP right now: upgrades, combo and buffs.
+  double get xpMultiplier =>
+      game.player.xpMultiplier *
+      game.comboManager.getXPMultiplier() *
+      game.buffs.xp;
 
   void addXP(int amount) {
-    currentXP += amount;
-
-    if (currentXP >= xpToNextLevel) {
-      levelUp();
-    }
+    final gained = amount * xpMultiplier + _fraction;
+    currentXP += gained.floor();
+    _fraction = gained - gained.floor();
+    offerUpgradeIfReady();
   }
 
-  void levelUp() {
+  /// Level up once if there is enough XP. A big orb can be worth several
+  /// levels; the game calls this again after each upgrade is chosen.
+  void offerUpgradeIfReady() {
+    if (game.isPaused || game.isGameOver || currentXP < xpToNextLevel) return;
     currentLevel++;
     currentXP -= xpToNextLevel;
-    xpToNextLevel = (xpToNextLevel * 1.2).round(); // Reduced from 1.5x to 1.2x for faster leveling
-
-    // Play level up sound
+    xpToNextLevel = (xpToNextLevel * _growth).round();
     game.audioManager.playLevelUp();
-
-    // Show upgrade selection
-    showUpgradeSelection();
-  }
-
-  Future<void> showUpgradeSelection() async {
-    print('[LevelManager] showUpgradeSelection called');
-
-    // Just pause the game - Flutter UI will handle the rest via callbacks
-    game.pauseForUpgrade();
-    print('[LevelManager] Game paused - waiting for Flutter UI');
+    game.showUpgrades();
   }
 
   List<Upgrade> getRandomUpgrades(int count) {
-    final random = Random();
-    final player = game.player;
-
-    // Check if this level should offer weapon unlocks
-    final allWeaponUpgrades = _getWeaponUpgradesForLevel();
-
-    // IMPORTANT: Limit weapon unlocks to max 2 per upgrade selection
-    // This prevents being forced to choose only weapons with no stat upgrades
-    final weaponUpgrades = <Upgrade>[];
-    if (allWeaponUpgrades.isNotEmpty) {
-      allWeaponUpgrades.shuffle(random);
-      weaponUpgrades.addAll(allWeaponUpgrades.take(maxWeaponUpgradesPerSelection));
-    }
-
-    // Calculate how many regular upgrades we need
-    // If we have 2 weapon upgrades, we need (count - 2) regular upgrades
-    final regularUpgradesNeeded = count - weaponUpgrades.length;
-
-    // Get regular random upgrades (already filtered by player validity)
-    // Request extra to ensure variety, but we only need regularUpgradesNeeded
-    final regularUpgrades = UpgradeFactory.getRandomUpgradesByRarity(
-      regularUpgradesNeeded * 2, // Get extra to ensure variety
-      player: player,
-    ).take(regularUpgradesNeeded).toList();
-
-    // Combine weapon upgrades + regular upgrades, then shuffle
-    final allUpgrades = [...weaponUpgrades, ...regularUpgrades];
-
-    // Validate we have enough upgrades (edge case protection)
-    // Only warn if we actually don't have enough upgrades, not if we requested extra for variety
-    if (allUpgrades.length < count) {
-      print('[LevelManager] Warning: Only ${allUpgrades.length} upgrades available, expected $count');
-      print('[LevelManager] Weapon upgrades: ${weaponUpgrades.length}, Regular upgrades: ${regularUpgrades.length}');
-    }
-
-    allUpgrades.shuffle(random);
-    return allUpgrades.take(count).toList();
+    final weapons = _newWeapons()..shuffle();
+    final unlocks = weapons.take(maxWeaponUpgradesPerSelection).toList();
+    final others = UpgradeFactory.pick(count - unlocks.length, game.player);
+    return [...unlocks, ...others]..shuffle();
   }
 
-  List<Upgrade> _getWeaponUpgradesForLevel() {
-    final player = game.player;
-    final unlockedWeapons = player.weaponManager.getUnlockedWeapons();
-    final options = <Upgrade>[];
+  List<Upgrade> _newWeapons() => [
+    for (final id in WeaponUnlockConfig.getWeaponsForLevel(currentLevel))
+      if (!game.player.weaponManager.isUnlocked(id))
+        WeaponUnlockUpgrade(weaponId: id),
+  ];
 
-    // Get all registered weapons from the config
-    final allWeaponIds = WeaponUnlockConfig.getAllWeaponIds();
-
-    // Check each weapon to see if it should be unlocked at this level
-    for (final weaponId in allWeaponIds) {
-      final unlockLevel = WeaponUnlockConfig.getUnlockLevel(weaponId);
-
-      // Offer weapon if:
-      // 1. Player has reached the unlock level
-      // 2. Player doesn't already have it unlocked
-      if (currentLevel >= unlockLevel && !unlockedWeapons.contains(weaponId)) {
-        options.add(WeaponUnlockUpgrade(weaponId: weaponId));
-      }
-    }
-
-    return options;
-  }
-
-  int getLevel() => currentLevel;
-  int getXP() => currentXP;
-  int getXPToNextLevel() => xpToNextLevel;
-  double getXPProgress() => currentXP / xpToNextLevel;
+  double getXPProgress() => min(1, currentXP / xpToNextLevel);
 }

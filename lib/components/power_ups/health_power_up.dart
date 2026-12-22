@@ -1,57 +1,53 @@
 import 'dart:ui';
-import 'package:flame/components.dart';
+
+import '../../factories/power_up_factory.dart';
+import '../../rendering/holographic.dart';
 import '../player_ship.dart';
 import 'base_power_up.dart';
-import '../../utils/value_with_description.dart';
 
-/// Health Power-Up - Restores player health
+/// Restores a share of max health.
 class HealthPowerUp extends BasePowerUp {
-  static final _config = ValueWithDescription<double>(
-    value: 15.0,
-    descriptionBuilder: PowerUpDescriptions.health,
-  );
+  HealthPowerUp({required super.position});
 
-  HealthPowerUp({required Vector2 position}) : super(position: position);
+  static const String ID = 'health';
+  static const double healShare = 0.25;
 
   @override
-  String get description => _config.description;
+  String get id => ID;
+  @override
+  String get name => 'Repair Kit';
+  @override
+  String get description => 'Heals ${(healShare * 100).round()}% of max health';
+  @override
+  String get icon => '💚';
+  @override
+  Color get color => Holo.green;
 
   @override
-  String get symbol => '+';
-
-  @override
-  Color get color => const Color(0xFF00FF00);
-
-  @override
-  void applyEffect(PlayerShip player) {
-    // Scale healing with max HP (25% of max health, minimum 15 HP)
-    // No maximum cap - intentionally scales infinitely with max HP upgrades for late game
-    final healAmount = (player.maxHealth * 0.25).clamp(_config.value, double.infinity);
-    player.health = (player.health + healAmount).clamp(0, player.maxHealth);
-    print('[PowerUp] Health restored: +${healAmount.toInt()} HP');
-  }
+  void applyEffect(PlayerShip player) =>
+      player.heal(player.maxHealth * healShare);
 
   @override
   void renderIcon(Canvas canvas, Offset center, double radius) {
-    final iconPaint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3;
-
-    final iconSize = radius * 0.5;
-
-    // Vertical line of plus/cross
-    canvas.drawLine(
-      Offset(center.dx, center.dy - iconSize),
-      Offset(center.dx, center.dy + iconSize),
-      iconPaint,
+    Holo.drawLine(
+      canvas,
+      center.translate(0, -radius),
+      center.translate(0, radius),
+      color: color,
+      width: 3.5,
     );
-
-    // Horizontal line of plus/cross
-    canvas.drawLine(
-      Offset(center.dx - iconSize, center.dy),
-      Offset(center.dx + iconSize, center.dy),
-      iconPaint,
+    Holo.drawLine(
+      canvas,
+      center.translate(-radius, 0),
+      center.translate(radius, 0),
+      color: color,
+      width: 3.5,
     );
   }
+
+  static void init() => PowerUpFactory.register(
+    ID,
+    (at) => HealthPowerUp(position: at),
+    weight: 1.4,
+  );
 }
