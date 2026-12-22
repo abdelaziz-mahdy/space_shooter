@@ -1,81 +1,64 @@
 import 'dart:ui';
-import 'package:flame/components.dart';
+
 import 'package:flame/collisions.dart';
-import '../utils/position_util.dart';
-import '../utils/visual_center_mixin.dart';
+import 'package:flame/components.dart';
+
+import '../collision/layered_broadphase.dart';
 import '../config/balance_config.dart';
+import '../rendering/holographic.dart';
 import 'base_rendered_component.dart';
 import 'player_ship.dart';
-import '../game/space_shooter_game.dart';
 
+/// XP orb. Bigger rewards are larger and a different colour.
 class Loot extends BaseRenderedComponent
-    with CollisionCallbacks, HasVisualCenter {
-  static const double attractionRange = 100;
-  int xpValue;
-
-  // Wave-end collection state
-  bool isWaveEndCollecting = false;
-
-  Loot({required Vector2 position, this.xpValue = 1})
-    : super(
-        position: position,
-        // Size based on XP value: bigger cores for more XP
-        size: Vector2.all(_getSizeForXP(xpValue)),
-      );
-
-  /// Get size based on XP value
-  static double _getSizeForXP(int xp) {
-    if (xp >= 250) return 24.0; // Epic purple cores (mega)
-    if (xp >= 100) return 22.0; // Epic red cores (huge)
-    if (xp >= 50) return 20.0;  // Epic pink cores (very large)
-    if (xp >= 25) return 16.0;  // Orange cores (large)
-    if (xp >= 10) return 14.0;  // Yellow cores (medium)
-    if (xp >= 5) return 12.0;   // Green cores (small)
-    return 10.0;                // Cyan cores (tiny)
+    with CollisionCallbacks
+    implements HasCollisionLayer {
+  Loot({required super.position, required int xpValue})
+    : _xpValue = xpValue,
+      super(size: Vector2.all(_Tier.of(xpValue).size)) {
+    anchor = Anchor.center;
   }
+
+  int _xpValue;
+  int get xpValue => _xpValue;
+  set xpValue(int value) {
+    _xpValue = value;
+    size.setAll(_Tier.of(value).size);
+  }
+
+  bool _collecting = false;
+
+  /// Fly to the player from anywhere, e.g. at the end of a wave.
+  void collect() => _collecting = true;
+
+  @override
+  int get collisionLayer => CollisionLayer.pickup;
 
   @override
   Future<void> onLoad() async {
     await super.onLoad();
-    anchor = Anchor.center;
-
     add(CircleHitbox());
   }
 
   @override
-  Vector2 getVisualCenter() => position.clone();
-
-  /// Start wave-end collection animation
-  void startWaveEndCollection() {
-    isWaveEndCollecting = true;
+  void onRemove() {
+    game.forgetLoot(this);
+    super.onRemove();
   }
 
   @override
   void update(double dt) {
     super.update(dt);
-
-    // Update size if xpValue changed due to merging
-    final newSize = Vector2.all(_getSizeForXP(xpValue));
-    if (size != newSize) {
-      size = newSize;
-    }
-
-    // Attract to player using PositionUtil
     final player = game.player;
-    final distanceToPlayer = PositionUtil.getDistance(this, player);
-
-    // Wave-end collection: pull all XP aggressively
-    if (isWaveEndCollecting) {
-      final direction = PositionUtil.getDirectionTo(this, player);
-      position += direction * BalanceConfig.waveEndCollectionSpeed * dt;
+    final radius = player.magnetRadius;
+    if (!_collecting &&
+        position.distanceToSquared(player.position) >= radius * radius) {
       return;
     }
-
-    // Normal attraction: use player's magnet radius
-    if (distanceToPlayer < player.magnetRadius) {
-      final direction = PositionUtil.getDirectionTo(this, player);
-      position += direction * BalanceConfig.normalAttractionSpeed * dt;
-    }
+    final speed = _collecting
+        ? BalanceConfig.waveEndCollectionSpeed
+        : BalanceConfig.normalAttractionSpeed;
+    position.moveToTarget(player.position, speed * dt);
   }
 
   @override
@@ -84,39 +67,36 @@ class Loot extends BaseRenderedComponent
     PositionComponent other,
   ) {
     super.onCollisionStart(intersectionPoints, other);
-
-    if (other is PlayerShip) {
-      game.levelManager.addXP(xpValue);
-      removeFromParent();
-    }
-  }
-
-  /// Get color based on XP value
-  Color _getColorForXP() {
-    if (xpValue >= 250) return const Color(0xFFAA00FF); // Purple (mega)
-    if (xpValue >= 100) return const Color(0xFFFF0000); // Red (huge)
-    if (xpValue >= 50) return const Color(0xFFFF00FF);  // Pink (very large)
-    if (xpValue >= 25) return const Color(0xFFFF8800);  // Orange (large)
-    if (xpValue >= 10) return const Color(0xFFFFFF00);  // Yellow (medium)
-    if (xpValue >= 5) return const Color(0xFF00FF00);   // Green (small)
-    return const Color(0xFF00FFFF);                      // Cyan (tiny)
+    if (other is! PlayerShip || isRemoving) return;
+    removeFromParent();
+    game.levelManager.addXP(xpValue);
   }
 
   @override
-  void renderShape(Canvas canvas) {
-    final coreColor = _getColorForXP();
+  void renderShape(Canvas canvas) => Holo.drawOrb(
+    canvas,
+    Offset(size.x / 2, size.y / 2),
+    size.x / 2,
+    _Tier.of(_xpValue).color,
+  );
+}
 
-    final paint = Paint()
-      ..color = coreColor
-      ..style = PaintingStyle.fill;
+class _Tier {
+  const _Tier(this.xp, this.size, this.color);
 
-    final glow = Paint()
-      ..color = coreColor.withValues(alpha: 0.3)
-      ..style = PaintingStyle.fill;
+  final int xp;
+  final double size;
+  final Color color;
 
-    // Draw circle in center of bounding box (from top-left)
-    final center = Offset(size.x / 2, size.y / 2);
-    canvas.drawCircle(center, size.x / 2 + 3, glow);
-    canvas.drawCircle(center, size.x / 2, paint);
-  }
+  static const List<_Tier> _all = [
+    _Tier(250, 24, Holo.purple),
+    _Tier(100, 22, Holo.danger),
+    _Tier(50, 20, Color(0xFFFF66FF)),
+    _Tier(25, 16, Holo.orange),
+    _Tier(10, 14, Holo.gold),
+    _Tier(5, 12, Holo.green),
+    _Tier(0, 10, Holo.teal),
+  ];
+
+  static _Tier of(int xp) => _all.firstWhere((tier) => xp >= tier.xp);
 }

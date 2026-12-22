@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
-import 'ui/main_menu.dart';
-import 'ui/game_screen.dart';
-import 'ui/leaderboard_screen.dart';
+
 import 'config/env_config.dart';
+import 'ui/codex_screen.dart';
+import 'ui/game_screen.dart';
+import 'ui/game_theme.dart';
+import 'ui/leaderboard_screen.dart';
+import 'ui/main_menu.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -17,12 +20,14 @@ class GameApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Space Shooter',
-      theme: ThemeData.dark(),
+      debugShowCheckedModeBanner: false,
+      theme: gameTheme(),
       initialRoute: '/',
       routes: {
         '/': (context) => const MainMenu(),
         '/game': (context) => const GameScreen(),
         '/leaderboard': (context) => const LeaderboardScreen(),
+        '/codex': (context) => const CodexScreen(),
       },
     );
   }

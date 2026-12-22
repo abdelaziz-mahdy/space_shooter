@@ -1,93 +1,66 @@
 import 'dart:math';
-import 'dart:ui';
+
 import 'package:flame/components.dart';
+
+import '../combat/combat.dart';
 import '../components/bullet.dart';
+import '../components/enemies/base_enemy.dart';
 import '../components/player_ship.dart';
-import '../factories/weapon_factory.dart';
 import '../config/weapon_unlock_config.dart';
+import '../factories/weapon_factory.dart';
+import '../rendering/holographic.dart';
 import 'weapon.dart';
 
-/// Shotgun Blaster - fires many pellets in a tight cone with damage falloff
+/// Shotgun Blaster: a tight cone of pellets that shreds anything close.
 class ShotgunBlaster extends Weapon {
-  static const String ID = 'shotgun_blaster';
-
   ShotgunBlaster()
-      : super(
-          id: ID,
-          name: 'Shotgun Blaster',
-          description: 'Close-range devastation with multiple pellets',
-          damageMultiplier: 1.8, // High damage per pellet
-          fireRateMultiplier: 1.8, // Slower fire rate for balance
-          projectileSpeedMultiplier: 1.2, // Slightly faster pellets
-        );
-
-  @override
-  void fire(
-    PlayerShip player,
-    Vector2 targetDirection,
-    PositionComponent? targetEnemy,
-  ) {
-    final game = player.game;
-    final bulletSpawnPosition = _getBulletSpawnPosition(player);
-    final baseSpeed = getProjectileSpeed(player);
-    final baseDamage = getDamage(player);
-
-    // Roll crit once for all pellets in this shot (consistency)
-    final shotIsCrit = Random().nextDouble() < player.critChance;
-
-    // Fire 8 pellets in a cone
-    const pelletCount = 8;
-    const spreadAngle = 20.0; // degrees total spread (reduced from 25)
-    final spreadRad = spreadAngle * (pi / 180);
-
-    for (int i = 0; i < pelletCount; i++) {
-      // First pellet always goes straight, rest spread around it
-      final angleOffset = i == 0 ? 0.0 : ((i - pelletCount / 2) / pelletCount * spreadRad);
-
-      // Rotate target direction by spread offset
-      final cosAngle = cos(angleOffset);
-      final sinAngle = sin(angleOffset);
-      final spreadDirection = Vector2(
-        targetDirection.x * cosAngle - targetDirection.y * sinAngle,
-        targetDirection.x * sinAngle + targetDirection.y * cosAngle,
-      ).normalized();
-
-      // Slight speed variation for visual variety
-      final speedVariation = 0.9 + (Random().nextDouble() * 0.2); // 90-110%
-      final pelletSpeed = baseSpeed * speedVariation;
-
-      // Create pellet bullet
-      final bullet = Bullet(
-        position: bulletSpawnPosition.clone(),
-        direction: spreadDirection,
-        speed: pelletSpeed,
-        baseDamage: baseDamage,
-        baseColor: const Color(0xFFFF8800), // Orange pellets
-        customSize: Vector2.all(player.bulletSize * 0.7), // Smaller pellets
-        forceCrit: shotIsCrit, // All pellets share same crit result
+    : super(
+        id: ID,
+        name: 'Shotgun Blaster',
+        description: '$pellets pellets in a tight cone, deadly up close',
+        damageMultiplier: 1.5,
+        fireRateMultiplier: 1.8,
+        projectileSpeedMultiplier: 1.2,
       );
 
-      game.world.add(bullet);
+  static const String ID = 'shotgun_blaster';
+  static const int pellets = 8;
+  static const double _gap = 0.05;
+
+  /// Point Blank counts for targets closer than this.
+  static const double closeRange = 130;
+  static final Random _random = Random();
+
+  @override
+  void fire(PlayerShip player, Vector2 direction, BaseEnemy target) {
+    final crit = Combat.rollCrit(player.game);
+    final count = pellets + player.shotgunPellets + player.projectileCount - 1;
+    final isClose =
+        player.pointBlankBonus > 0 &&
+        target.position.distanceTo(player.position) <
+            closeRange + target.size.x / 2;
+    final damage =
+        getDamage(player) * (isClose ? 1 + player.pointBlankBonus : 1);
+    for (final aim in Weapon.fan(direction, count, _gap)) {
+      player.game.world.add(
+        Bullet(
+          position: Weapon.muzzle(player),
+          direction: aim,
+          damage: damage,
+          speed:
+              getProjectileSpeed(player) * (0.9 + _random.nextDouble() * 0.2),
+          color: isClose ? Holo.danger : Holo.orange,
+          diameter: player.bulletSize + (isClose ? 3 : 0),
+          pierce: player.bulletPierce,
+          homing: player.homingStrength,
+          crit: crit,
+        ),
+      );
     }
   }
 
-  Vector2 _getBulletSpawnPosition(PlayerShip player) {
-    final spawnDistance = player.size.y / 2;
-    final angleRad = player.angle;
-    final direction = Vector2(sin(angleRad), -cos(angleRad));
-    return player.position + direction * spawnDistance;
-  }
-
-  /// Register this weapon with the factory and config
   static void init() {
-    WeaponFactory.register(ID, () => ShotgunBlaster());
-
-    WeaponUnlockConfig.registerWeapon(
-      ID,
-      unlockLevel: 25,
-      displayName: 'Shotgun Blaster',
-      description: 'Close-range multi-pellet devastation',
-      icon: '💥',
-    );
+    WeaponFactory.register(ID, ShotgunBlaster.new);
+    WeaponUnlockConfig.registerWeapon(ID, unlockLevel: 25, icon: '💥');
   }
 }

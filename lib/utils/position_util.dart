@@ -14,20 +14,14 @@ class PositionUtil {
 
   /// Calculate the direction vector from one component to another
   /// Returns a normalized direction vector
-  static Vector2 getDirectionTo(
-    PositionComponent from,
-    PositionComponent to,
-  ) {
+  static Vector2 getDirectionTo(PositionComponent from, PositionComponent to) {
     final fromCenter = getCenter(from);
     final toCenter = getCenter(to);
     return (toCenter - fromCenter).normalized();
   }
 
   /// Calculate the distance between two components
-  static double getDistance(
-    PositionComponent from,
-    PositionComponent to,
-  ) {
+  static double getDistance(PositionComponent from, PositionComponent to) {
     final fromCenter = getCenter(from);
     final toCenter = getCenter(to);
     return fromCenter.distanceTo(toCenter);

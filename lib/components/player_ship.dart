@@ -1,633 +1,436 @@
 import 'dart:math';
 import 'dart:ui';
-import 'package:flame/components.dart';
+
 import 'package:flame/collisions.dart';
+import 'package:flame/components.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/rendering.dart';
+
+import '../collision/layered_broadphase.dart';
+import '../config/balance_config.dart';
+import '../rendering/holographic.dart';
 import '../utils/position_util.dart';
-import '../utils/visual_center_mixin.dart';
-import '../utils/game_logger.dart';
 import '../utils/targeting_system.dart';
+import '../utils/visual_center_mixin.dart';
+import '../weapons/weapon_manager.dart';
 import 'base_rendered_component.dart';
 import 'enemies/base_enemy.dart';
-import 'damage_number.dart';
-import '../game/space_shooter_game.dart';
-import '../weapons/weapon_manager.dart';
 import 'orbital_drone.dart';
+import 'player_perks.dart';
+import 'player_stats.dart';
 
+/// The player's ship: movement, aiming, taking damage and drawing.
+/// Everything upgrades can change lives in [PlayerStats].
 class PlayerShip extends BaseRenderedComponent
-    with CollisionCallbacks, HasVisualCenter {
-  static const double baseShootInterval = 0.5;
-  double shootTimer = 0;
-  double shootInterval = baseShootInterval;
+    with CollisionCallbacks, HasVisualCenter, PlayerStats
+    implements HasCollisionLayer {
+  PlayerShip({required super.position, double scale = 1.0})
+    : super(size: Vector2(30, 30) * scale, priority: 20);
 
-  // Weapon system
-  late WeaponManager weaponManager;
+  static const double _turnSpeed = 10;
+  static const double _touchRadius = 50;
 
-  PositionComponent? targetEnemy;
-  double targetRange = 300;
+  static final Set<LogicalKeyboardKey> _upKeys = {
+    LogicalKeyboardKey.keyW,
+    LogicalKeyboardKey.arrowUp,
+  };
+  static final Set<LogicalKeyboardKey> _downKeys = {
+    LogicalKeyboardKey.keyS,
+    LogicalKeyboardKey.arrowDown,
+  };
+  static final Set<LogicalKeyboardKey> _leftKeys = {
+    LogicalKeyboardKey.keyA,
+    LogicalKeyboardKey.arrowLeft,
+  };
+  static final Set<LogicalKeyboardKey> _rightKeys = {
+    LogicalKeyboardKey.keyD,
+    LogicalKeyboardKey.arrowRight,
+  };
 
-  // Movement
-  double moveSpeed = 162.5; // Reduced from 250 (35% reduction)
-  Vector2 velocity = Vector2.zero();
-  final Set<LogicalKeyboardKey> _pressedKeys = {};
+  /// Keys the ship reacts to; anything else is left for the UI.
+  static bool isMovementKey(LogicalKeyboardKey key) =>
+      _upKeys.contains(key) ||
+      _downKeys.contains(key) ||
+      _leftKeys.contains(key) ||
+      _rightKeys.contains(key);
 
-  // Touch controls
-  Vector2? touchStartPosition;
-  Vector2? currentTouchPosition;
+  final Random _random = Random();
+  final WeaponManager weaponManager = WeaponManager();
+  late final PlayerPerks perks = PlayerPerks(this);
 
-  // Upgradeable stats - Basic
-  double damage = 10;
-  double bulletSpeed = 400;
-  int projectileCount = 1;
-  double maxHealth = 100;
-  double health = 100;
-  double magnetRadius = 100; // Default attraction radius
-
-  // Upgradeable stats - Advanced
-  double healthRegen = 0; // HP per second
-  int bulletPierce = 0; // Number of enemies a bullet can hit
-  double critChance = 0; // Chance for critical hit (0.0 - 1.0)
-  double critDamage = 2.0; // Critical hit multiplier (default 2x)
-  double lifesteal = 0; // Percentage of damage healed (0.0 - 1.0)
-  double xpMultiplier = 1.0; // XP gain multiplier
-  double damageReduction = 0; // Damage reduction percentage (0.0 - 1.0)
-
-  // Upgradeable stats - Special
-  double explosionRadius = 0; // Explosion radius on bullet hit
-  double homingStrength = 0; // Homing bullet strength
-  double freezeChance = 0; // Chance to freeze enemy (0.0 - 1.0)
-  double bulletSize = 5.0; // Bullet size multiplier
-  int orbitalCount = 0; // Number of orbital shooters
-  int shieldLayers = 1; // Energy shield layers (starts with 1)
-  int maxShieldLayers = 1; // Maximum shield layers (starts at 1, upgrade to increase)
-  double luck = 0; // Better loot drops (0.0 - 1.0+)
-
-  // Scaling stats
-  double damageMultiplier = 1.0;
-  double attackSizeMultiplier = 1.0;
-  double cooldownReduction = 0;
-
-  // Invulnerability frames (prevent multiple collision damage)
-  bool isInvulnerable = false;
-  double invulnerabilityTimer = 0;
-  static const double invulnerabilityDuration = 0.3; // 0.3s i-frames after hit (was 1.0s - too long, let players face-tank)
-
-  // Damage number rate limiting (for performance at high levels)
-  double _lastDamageNumberTime = 0;
-  double _accumulatedDamage = 0;
-  static const double damageNumberCooldown = 0.05; // Show damage every 50ms
-
-  // Pushback animation state
-  bool isPushingBack = false;
-  double pushbackProgress = 0.0;
-  Vector2 pushbackStartPos = Vector2.zero();
-  Vector2 pushbackEndPos = Vector2.zero();
-  static const double pushbackDuration = 0.5; // 0.5 seconds smooth animation (doubled from 0.25s)
-
-  // Time/Wave mechanics
-  double berserkThreshold = 0.3;
-  double berserkMultiplier = 0;
-  double killStreakBonus = 0;
-  int killStreakCount = 0;
-  double? globalTimeScale; // Time scale multiplier (affects enemy speed)
-
-  // Helper getters
-  bool get isBerserk => (health / maxHealth) < berserkThreshold && berserkMultiplier > 1.0;
-
-  // Defensive mechanics
-  double thornsPercent = 0;
-  double lastStandShield = 0;
-  bool hasResurrected = false;
-
-  // Offensive mechanics
-  double chainLightningChance = 0;
-  int chainCount = 0;
-  double bleedDamage = 0;
-  bool hasDoubleShot = false;
-  double doubleShotChance = 0;
-
-  // Utility
-  double resurrectionChance = 0;
-  double shieldRegenTimer = 0;
-  double shieldRegenInterval = 15.0; // Regenerate shield every 15 seconds
-
-  // Orbital drones list
-  final List<OrbitalDrone> _orbitals = [];
-  int _lastOrbitalCount = 0;
-
-  // Track applied upgrades with counts (upgradeId -> count)
+  /// Upgrade ID to how many times it was taken.
   final Map<String, int> appliedUpgrades = {};
 
-  PlayerShip({required Vector2 position, double scale = 1.0})
-    : super(position: position, size: Vector2(30, 30) * scale);
+  BaseEnemy? targetEnemy;
+  Vector2 velocity = Vector2.zero();
+
+  /// What dealt the last hit, for the death recap.
+  String lastHitBy = '';
+
+  final Set<LogicalKeyboardKey> _pressedKeys = {};
+  Vector2? _touchOffset;
+  Vector2? _touchStart;
+
+  double _invulnerableFor = 0;
+  double _pushProgress = 1;
+  final Vector2 _pushFrom = Vector2.zero();
+  final Vector2 _pushTo = Vector2.zero();
+
+  final List<OrbitalDrone> _orbitals = [];
+
+  bool get isInvulnerable => _invulnerableFor > 0;
+  bool get isPushingBack => _pushProgress < 1;
+
+  @override
+  int get collisionLayer => CollisionLayer.player;
+
+  @override
+  Vector2 getVisualCenter() => position.clone();
 
   @override
   Future<void> onLoad() async {
     await super.onLoad();
     anchor = Anchor.center;
-
-    // Initialize weapon manager
-    weaponManager = WeaponManager();
-    add(weaponManager);
-
-    // Triangle hitbox matching the rendered triangle (from top-left coordinate system)
-    final h = size.y;
-    final w = size.x;
-    final topY = h / 6;       // 1/6 down from top
-    final bottomY = 5 * h / 6; // 5/6 down from top
-
+    addAll([weaponManager, perks]);
+    final w = size.x, h = size.y;
     add(
       PolygonHitbox([
-        Vector2(w / 2, topY),  // Top center
-        Vector2(w, bottomY),   // Bottom right
-        Vector2(0, bottomY),   // Bottom left
+        Vector2(w / 2, h / 6),
+        Vector2(w, 5 * h / 6),
+        Vector2(0, 5 * h / 6),
       ]),
     );
   }
 
-  @override
-  Vector2 getVisualCenter() => position.clone();
+  // === Input ===
 
-  void handleKeyDown(LogicalKeyboardKey key) {
-    _pressedKeys.add(key);
+  void handleKeyDown(LogicalKeyboardKey key) => _pressedKeys.add(key);
+
+  void handleKeyUp(LogicalKeyboardKey key) => _pressedKeys.remove(key);
+
+  void handleTouchStart(Vector2 at) {
+    _touchStart = at.clone();
+    _touchOffset = Vector2.zero();
   }
 
-  void handleKeyUp(LogicalKeyboardKey key) {
-    _pressedKeys.remove(key);
-  }
-
-  void handleTouchStart(Vector2 touchPosition) {
-    touchStartPosition = touchPosition;
-    currentTouchPosition = touchPosition;
-  }
-
-  void handleTouchMove(Vector2 touchPosition) {
-    currentTouchPosition = touchPosition;
+  void handleTouchMove(Vector2 at) {
+    final start = _touchStart;
+    if (start != null) _touchOffset = at - start;
   }
 
   void handleTouchEnd() {
-    touchStartPosition = null;
-    currentTouchPosition = null;
-    velocity = Vector2.zero();
+    _touchStart = null;
+    _touchOffset = null;
   }
+
+  /// Forget held keys and touches. Called on pause, because a key released
+  /// while a dialog has focus never reports its release here.
+  void clearInput() {
+    _pressedKeys.clear();
+    handleTouchEnd();
+  }
+
+  Vector2 _readInput() {
+    final direction = Vector2.zero();
+    if (_pressedKeys.any(_upKeys.contains)) direction.y -= 1;
+    if (_pressedKeys.any(_downKeys.contains)) direction.y += 1;
+    if (_pressedKeys.any(_leftKeys.contains)) direction.x -= 1;
+    if (_pressedKeys.any(_rightKeys.contains)) direction.x += 1;
+    if (!direction.isZero()) return direction..normalize();
+
+    final touch = _touchOffset;
+    if (touch == null) return direction;
+    direction.setFrom(touch / _touchRadius);
+    if (direction.length > 1) direction.normalize();
+    return direction;
+  }
+
+  // === Update ===
 
   @override
   void update(double dt) {
     super.update(dt);
+    if (_invulnerableFor > 0) _invulnerableFor -= dt;
+    _move(dt);
+    _regenerate(dt);
+    _syncOrbitals();
 
-    // Update invulnerability timer
-    if (isInvulnerable) {
-      invulnerabilityTimer -= dt;
-      if (invulnerabilityTimer <= 0) {
-        isInvulnerable = false;
-        invulnerabilityTimer = 0;
-      }
-    }
-
-    // Update pushback animation
-    if (isPushingBack) {
-      pushbackProgress += dt / pushbackDuration;
-
-      if (pushbackProgress >= 1.0) {
-        // Animation complete
-        isPushingBack = false;
-        pushbackProgress = 0.0;
-        position = pushbackEndPos.clone();
-      } else {
-        // Cubic ease-out interpolation for smooth deceleration
-        final t = pushbackProgress;
-        final easeOut = (1 - pow(1 - t, 3)).toDouble();
-
-        position = pushbackStartPos + (pushbackEndPos - pushbackStartPos) * easeOut;
-      }
-    }
-
-    // Update orbital drones when count changes
-    _updateOrbitals();
-
-    // Handle keyboard movement
-    velocity = Vector2.zero();
-
-    if (_pressedKeys.contains(LogicalKeyboardKey.keyW) ||
-        _pressedKeys.contains(LogicalKeyboardKey.arrowUp)) {
-      velocity.y -= 1;
-    }
-    if (_pressedKeys.contains(LogicalKeyboardKey.keyS) ||
-        _pressedKeys.contains(LogicalKeyboardKey.arrowDown)) {
-      velocity.y += 1;
-    }
-    if (_pressedKeys.contains(LogicalKeyboardKey.keyA) ||
-        _pressedKeys.contains(LogicalKeyboardKey.arrowLeft)) {
-      velocity.x -= 1;
-    }
-    if (_pressedKeys.contains(LogicalKeyboardKey.keyD) ||
-        _pressedKeys.contains(LogicalKeyboardKey.arrowRight)) {
-      velocity.x += 1;
-    }
-
-    // Handle touch movement (virtual joystick)
-    if (touchStartPosition != null && currentTouchPosition != null) {
-      final offset = currentTouchPosition! - touchStartPosition!;
-      final maxOffset = 50.0;
-
-      velocity = Vector2(
-        (offset.x / maxOffset).clamp(-1.0, 1.0),
-        (offset.y / maxOffset).clamp(-1.0, 1.0),
-      );
-    }
-
-    // Normalize and apply velocity (don't move during pushback)
-    if (velocity.length > 0 && !isPushingBack) {
-      velocity.normalize();
-      position += velocity * moveSpeed * dt;
-      // No bounds clamping - infinite world with camera following player
-    }
-
-    // Health regeneration
-    if (healthRegen > 0) {
-      health = min(health + healthRegen * dt, maxHealth);
-    }
-
-    // Shield regeneration timer
-    shieldRegenTimer += dt;
-    if (shieldRegenTimer >= shieldRegenInterval && shieldRegenInterval > 0) {
-      shieldLayers = min(shieldLayers + 1, maxShieldLayers);
-      shieldRegenTimer = 0;
-    }
-
-    // Find nearest enemy
-    findNearestEnemy();
-
-    // Auto-shoot at target
-    shootTimer += dt;
-    if (shootTimer >= shootInterval && targetEnemy != null) {
-      shoot();
-      shootTimer = 0;
-    }
-
-    // Rotate to face target with smooth animation
-    if (targetEnemy != null) {
-      // Use PositionUtil for consistent direction calculation
-      final direction = PositionUtil.getRelativePosition(this, targetEnemy!);
-      final targetAngle = atan2(direction.y, direction.x) + pi / 2;
-
-      // Smooth rotation
-      final angleDiff = targetAngle - angle;
-      final normalizedDiff = (angleDiff + pi) % (2 * pi) - pi;
-      angle += normalizedDiff * 10 * dt; // Adjust rotation speed
-    }
-  }
-
-  void findNearestEnemy() {
-    // Use centralized targeting system for consistent behavior
-    targetEnemy = TargetingSystem.findNearestEnemy(
+    final target = targetEnemy = TargetingSystem.findNearestEnemy(
       game: game,
       fromPosition: position,
       maxRange: targetRange,
-      onlyTargetable: true,
     );
+    if (target == null) return;
+
+    final toTarget = PositionUtil.getRelativePosition(this, target);
+    final goal = atan2(toTarget.y, toTarget.x) + pi / 2;
+    final turn = (goal - angle + pi) % (2 * pi) - pi;
+    angle += turn * min(1, _turnSpeed * dt);
+    weaponManager.fire(this, toTarget.normalized(), target);
   }
 
-  void shoot() {
-    if (targetEnemy == null) return;
-
-    // Use PositionUtil for consistent direction calculation
-    final direction = PositionUtil.getDirectionTo(this, targetEnemy!);
-
-    // Use weapon manager to fire current weapon
-    weaponManager.fireCurrentWeapon(this, direction, targetEnemy);
-
-    // Play shoot sound effect
-    game.audioManager.playShoot();
-  }
-
-  /// Apply knockback force to push player away from enemy with smooth animation
-  void _applyPushback(Vector2 direction) {
-    // Don't start new pushback if already pushing back
-    if (isPushingBack) return;
-
-    // Use percentage-based pushback (15% of screen width) for responsive design
-    final pushbackDistance = game.size.x * 0.15;
-
-    // Set up animation
-    isPushingBack = true;
-    pushbackProgress = 0.0;
-    pushbackStartPos = position.clone();
-    pushbackEndPos = position + (direction * pushbackDistance);
-  }
-
-  void takeDamage(double damage, {Vector2? pushbackDirection}) {
-    // Always apply pushback first (even when invincible)
-    if (pushbackDirection != null) {
-      _applyPushback(pushbackDirection);
-    }
-
-    // Debug invincibility (testing ground) - blocks damage but not pushback
-    if (game.debugManager?.isInvincible ?? false) return;
-
-    // Invulnerability frames prevent multiple hits
-    if (isInvulnerable) return;
-
-    // Shield blocks damage
-    if (shieldLayers > 0) {
-      shieldLayers--;
-      // Show "BLOCKED!" text
-      final blockedText = DamageNumber(
-        position: position.clone(),
-        damage: 0,
-        isPlayerDamage: false,
+  void _move(double dt) {
+    if (isPushingBack) {
+      _pushProgress = min(
+        1,
+        _pushProgress + dt / BalanceConfig.pushbackDuration,
       );
-      game.world.add(blockedText);
-
-      // Start invulnerability frames
-      isInvulnerable = true;
-      invulnerabilityTimer = invulnerabilityDuration;
-
-      return; // Shield absorbed hit
+      final eased = 1 - pow(1 - _pushProgress, 3).toDouble();
+      position = _pushFrom + (_pushTo - _pushFrom) * eased;
+      velocity.setZero();
+      return;
     }
+    velocity = _readInput();
+    position += velocity * (moveSpeed * game.buffs.moveSpeed * dt);
+  }
 
-    // Apply damage reduction with global 60% cap
-    final cappedReduction = damageReduction.clamp(0.0, 0.60);
-    final actualDamage = damage * (1.0 - cappedReduction);
+  void _regenerate(double dt) {
+    if (healthRegen > 0) health = min(health + healthRegen * dt, maxHealth);
 
-    // Accumulate damage and show merged numbers every 50ms
-    final now = game.gameTime;
-    _accumulatedDamage += actualDamage;
-
-    if (now - _lastDamageNumberTime >= damageNumberCooldown) {
-      final damageNumber = DamageNumber(
-        position: position.clone(),
-        damage: _accumulatedDamage,
-        isPlayerDamage: true,
-      );
-      game.world.add(damageNumber);
-      _lastDamageNumberTime = now;
-      _accumulatedDamage = 0;
+    // The timer only runs while a layer is missing, so a fresh hit always
+    // waits the full interval.
+    if (shieldLayers >= maxShieldLayers) {
+      shieldRegenTimer = 0;
+      return;
     }
-
-    // Start invulnerability frames
-    isInvulnerable = true;
-    invulnerabilityTimer = invulnerabilityDuration;
-
-    health -= actualDamage;
-
-    if (health <= 0) {
-      // Check for resurrection
-      if (!hasResurrected && resurrectionChance > 0 && Random().nextDouble() < resurrectionChance) {
-        health = maxHealth * 0.25; // Resurrect with 25% health
-        hasResurrected = true;
-        return;
-      }
-
-      health = 0;
-      game.gameOver();
+    shieldRegenTimer += dt;
+    if (shieldRegenTimer >= shieldRegenInterval) {
+      shieldLayers++;
+      shieldRegenTimer = 0;
     }
   }
 
-  @override
-  void renderShape(Canvas canvas) {
-    // Draw invincibility effect (flashing when invulnerable)
-    if (isInvulnerable) {
-      final invincibilityFlash = (invulnerabilityTimer % 0.2) / 0.2; // 0.2s flash cycle
-      final isFadingOut = invincibilityFlash < 0.5;
-      final flashAlpha = isFadingOut ? invincibilityFlash * 2 : (1 - invincibilityFlash) * 2;
-
-      final center = Offset(size.x / 2, size.y / 2);
-
-      // Draw invincibility aura (golden glow)
-      final invincibilityPaint = Paint()
-        ..color = const Color(0xFFFFD700).withValues(alpha: flashAlpha * 0.4)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4.0;
-
-      canvas.drawCircle(center, (size.x / 2) + 12, invincibilityPaint);
-
-      // Draw pulsing shield indicator
-      final pulsePaint = Paint()
-        ..color = const Color(0xFFFFD700).withValues(alpha: flashAlpha * 0.6)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0;
-
-      canvas.drawCircle(center, (size.x / 2) + 18, pulsePaint);
-    }
-
-    // Draw shield layers first (behind ship)
-    if (shieldLayers > 0) {
-      final center = Offset(size.x / 2, size.y / 2);
-
-      for (int i = 0; i < shieldLayers; i++) {
-        final shieldRadius = (size.x / 2) + 8 + (i * 6);
-        final shieldPaint = Paint()
-          ..color = const Color(0xFF00FFFF).withValues(alpha: 0.3)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3.0;
-
-        canvas.drawCircle(center, shieldRadius, shieldPaint);
-
-        // Add glow effect
-        final glowPaint = Paint()
-          ..color = const Color(0xFF00FFFF).withValues(alpha: 0.1)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 6.0;
-
-        canvas.drawCircle(center, shieldRadius, glowPaint);
-      }
-    }
-
-    // Draw from top-left (0,0) - anchor will handle centering
-    // Triangle pointing up with centroid offset
-    final h = size.y;
-    final w = size.x;
-
-    // For anchor.center to work correctly, draw triangle within bounds (0,0) to (size.x, size.y)
-    // Top point at (w/2, h/6), bottom edge at y = 5h/6
-    final topY = h / 6;  // 1/6 down from top
-    final bottomY = 5 * h / 6;  // 5/6 down from top
-
-    final paint = Paint()
-      ..color = const Color(0xFFFFFFFF)
-      ..style = PaintingStyle.fill;
-
-    final path = Path()
-      ..moveTo(w / 2, topY)  // Top center
-      ..lineTo(w, bottomY)   // Bottom right
-      ..lineTo(0, bottomY)   // Bottom left
-      ..close();
-
-    canvas.drawPath(path, paint);
-
-    // Draw health bar below the triangle
-    final healthBarWidth = size.x + 20;
-    final healthBarHeight = 4.0;
-    final healthBarY = size.y + 5;  // Just below component
-
-    final healthBgPaint = Paint()..color = const Color(0xFF333333);
-    canvas.drawRect(
-      Rect.fromLTWH(
-        (size.x - healthBarWidth) / 2,
-        healthBarY,
-        healthBarWidth,
-        healthBarHeight,
-      ),
-      healthBgPaint,
-    );
-
-    final healthPercent = health / maxHealth;
-    final healthPaint = Paint()
-      ..color = healthPercent > 0.5
-          ? const Color(0xFF00FF00)
-          : healthPercent > 0.25
-          ? const Color(0xFFFFFF00)
-          : const Color(0xFFFF0000);
-    canvas.drawRect(
-      Rect.fromLTWH(
-        (size.x - healthBarWidth) / 2,
-        healthBarY,
-        healthBarWidth * healthPercent,
-        healthBarHeight,
-      ),
-      healthPaint,
-    );
-
-    // Draw XP bar below health bar
-    final xpBarY = healthBarY + healthBarHeight + 2;
-    final xpBarWidth = healthBarWidth;
-    final xpBarHeight = 3.0;
-
-    final xpBgPaint = Paint()..color = const Color(0xFF333333);
-    canvas.drawRect(
-      Rect.fromLTWH(
-        (size.x - xpBarWidth) / 2,
-        xpBarY,
-        xpBarWidth,
-        xpBarHeight,
-      ),
-      xpBgPaint,
-    );
-
-    final xpPercent = game.levelManager.getXPProgress();
-    final xpPaint = Paint()..color = const Color(0xFF00FFFF); // Cyan
-    canvas.drawRect(
-      Rect.fromLTWH(
-        (size.x - xpBarWidth) / 2,
-        xpBarY,
-        xpBarWidth * xpPercent,
-        xpBarHeight,
-      ),
-      xpPaint,
-    );
-
-    // Draw level text above health bar
-    final levelText = 'Lv${game.levelManager.getLevel()}';
-    final levelTextPainter = TextPainter(
-      text: TextSpan(
-        text: levelText,
-        style: const TextStyle(
-          color: Color(0xFFFFFFFF),
-          fontSize: 10,
-          fontWeight: FontWeight.bold,
-          shadows: [
-            Shadow(
-              color: Color(0xFF000000),
-              offset: Offset(1, 1),
-              blurRadius: 2,
-            ),
-          ],
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    );
-    levelTextPainter.layout();
-    levelTextPainter.paint(
-      canvas,
-      Offset((size.x - levelTextPainter.width) / 2, healthBarY - 12),
-    );
-
-    // Draw shield indicator only if player has shield capacity
-    if (maxShieldLayers > 0) {
-      var shieldY = xpBarY + xpBarHeight + 2;
-
-      // Draw shield recharge progress bar while a layer is charging, so the
-      // player can see how close the next shield is.
-      if (shieldLayers < maxShieldLayers && shieldRegenInterval > 0) {
-        const shieldBarHeight = 3.0;
-        final shieldBarWidth = healthBarWidth;
-        final shieldBarX = (size.x - shieldBarWidth) / 2;
-
-        final shieldBgPaint = Paint()..color = const Color(0xFF333333);
-        canvas.drawRect(
-          Rect.fromLTWH(shieldBarX, shieldY, shieldBarWidth, shieldBarHeight),
-          shieldBgPaint,
-        );
-
-        final shieldProgress =
-            (shieldRegenTimer / shieldRegenInterval).clamp(0.0, 1.0);
-        final shieldProgressPaint = Paint()..color = const Color(0xFF00BFFF); // Light blue
-        canvas.drawRect(
-          Rect.fromLTWH(
-            shieldBarX,
-            shieldY,
-            shieldBarWidth * shieldProgress,
-            shieldBarHeight,
-          ),
-          shieldProgressPaint,
-        );
-
-        // Move the shield count text below the new progress bar
-        shieldY += shieldBarHeight + 2;
-      }
-
-      final shieldText = '🛡️ $shieldLayers/$maxShieldLayers';
-      final shieldTextPainter = TextPainter(
-        text: TextSpan(
-          text: shieldText,
-          style: const TextStyle(
-            color: Color(0xFF00FFFF),
-            fontSize: 9,
-            fontWeight: FontWeight.bold,
-            shadows: [
-              Shadow(
-                color: Color(0xFF000000),
-                offset: Offset(1, 1),
-                blurRadius: 2,
-              ),
-            ],
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      );
-      shieldTextPainter.layout();
-      shieldTextPainter.paint(
-        canvas,
-        Offset((size.x - shieldTextPainter.width) / 2, shieldY),
-      );
-    }
-  }
-
-  /// Update orbital drones when count changes
-  void _updateOrbitals() {
-    if (orbitalCount == _lastOrbitalCount) return;
-
-    // Remove all existing orbitals
-    for (final orbital in _orbitals) {
-      orbital.removeFromParent();
+  void _syncOrbitals() {
+    if (_orbitals.length == orbitalCount) return;
+    for (final drone in _orbitals) {
+      drone.removeFromParent();
     }
     _orbitals.clear();
-
-    // Add new orbitals
     for (int i = 0; i < orbitalCount; i++) {
-      final orbital = OrbitalDrone(
+      final drone = OrbitalDrone(
         player: this,
         index: i,
         totalOrbitals: orbitalCount,
       );
-      game.world.add(orbital);
-      _orbitals.add(orbital);
+      _orbitals.add(drone);
+      game.world.add(drone);
     }
-
-    _lastOrbitalCount = orbitalCount;
-    GameLogger.debug('Updated orbitals: $orbitalCount drones', tag: 'PlayerShip');
   }
 
+  // === Health ===
+
+  void heal(double amount, {bool showNumber = true}) {
+    final healed = min(amount, maxHealth - health);
+    if (healed <= 0) return;
+    health += healed;
+    if (showNumber && healed >= 1) game.effects.heal(position, healed);
+  }
+
+  /// Hurt the player. [source] names the attacker for the death recap.
+  void takeDamage(
+    double amount, {
+    Vector2? pushbackDirection,
+    String source = '',
+  }) {
+    if (game.isGameOver || game.buffs.invulnerable) return;
+    if (pushbackDirection != null) _startPushback(pushbackDirection);
+    if (amount <= 0 || isInvulnerable) return;
+    if (game.debugManager?.isInvincible ?? false) return;
+
+    _invulnerableFor = BalanceConfig.hitInvulnerability;
+
+    if (shieldLayers > 0) {
+      shieldLayers--;
+      game.effects
+        ..word(position, 'BLOCKED', color: Holo.blue)
+        ..ring(position, size.x * 1.8, Holo.blue);
+      perks.onShieldLost();
+      return;
+    }
+
+    final taken = amount * (1 - damageReduction);
+    if (source.isNotEmpty) lastHitBy = source;
+    if (perks.surviveHit(taken)) return;
+    health -= taken;
+    game.effects
+      ..playerHurt(position, taken)
+      ..burst(position, Holo.danger, count: 8);
+    if (health <= 0) _die();
+  }
+
+  /// Called for every enemy the player destroys.
+  void onKill(BaseEnemy enemy) {
+    perks.onKill(enemy);
+    if (nearbyKillHeal > 0 &&
+        position.distanceTo(enemy.position) <= BalanceConfig.nearbyKillRadius) {
+      heal(nearbyKillHeal + maxHealth * BalanceConfig.nearbyKillHealPercent);
+    }
+  }
+
+  void _die() {
+    if (!hasResurrected &&
+        resurrectionChance > 0 &&
+        _random.nextDouble() < resurrectionChance) {
+      hasResurrected = true;
+      health = maxHealth * BalanceConfig.resurrectionHealth;
+      game.effects
+        ..word(position, 'REBORN', color: Holo.gold, size: 24, life: 1.6)
+        ..ring(position, game.size.x * 0.3, Holo.gold, life: 0.8, width: 6);
+      return;
+    }
+    health = 0;
+    game.gameOver();
+  }
+
+  void _startPushback(Vector2 direction) {
+    if (isPushingBack) return;
+    _pushProgress = 0;
+    _pushFrom.setFrom(position);
+    _pushTo
+      ..setFrom(direction)
+      ..scale(game.size.x * BalanceConfig.pushbackShare)
+      ..add(position);
+  }
+
+  // === Drawing ===
+
+  static final Paint _barPaint = Paint();
+  static final Paint _ringPaint = Paint()..style = PaintingStyle.stroke;
+  static const Color _barBack = Color(0xCC1A2530);
+
+  @override
+  void renderShape(Canvas canvas) {
+    final w = size.x, h = size.y;
+
+    if (velocity.length2 > 0) {
+      final flicker = 0.7 + 0.3 * sin(game.gameTime * 40);
+      Holo.drawOrb(
+        canvas,
+        Offset(w * 0.32, h * 0.86),
+        3.2 * flicker,
+        Holo.blue,
+      );
+      Holo.drawOrb(
+        canvas,
+        Offset(w * 0.68, h * 0.86),
+        3.2 * flicker,
+        Holo.blue,
+      );
+    }
+
+    final ghost = game.buffs.invulnerable;
+    final blink = isInvulnerable && (_invulnerableFor * 20).floor().isEven;
+    Holo.sprite(canvas, 'player', w, h, (c) {
+      final hull = Path()
+        ..moveTo(w / 2, 0)
+        ..lineTo(w, h * 0.86)
+        ..lineTo(w / 2, h * 0.68)
+        ..lineTo(0, h * 0.86)
+        ..close();
+      Holo.drawShape(
+        c,
+        hull,
+        color: Holo.white,
+        strokeWidth: 2,
+        fillOpacity: 0.75,
+        scanlines: false,
+      );
+      Holo.drawCircle(
+        c,
+        Offset(w / 2, h * 0.46),
+        w * 0.1,
+        color: Holo.teal,
+        fillOpacity: 0.9,
+        scanlines: false,
+      );
+    }, opacity: ghost ? 0.4 : (blink ? 0.45 : 1));
+
+    canvas.save();
+    canvas.translate(w / 2, h / 2);
+    canvas.rotate(-angle);
+    _renderBuffs(canvas);
+    _renderShields(canvas);
+    _renderBars(canvas);
+    canvas.restore();
+  }
+
+  void _renderBuffs(Canvas canvas) {
+    for (final entry in game.buffs.active) {
+      final isEnding = entry.remaining < BalanceConfig.buffWarningTime;
+      if (isEnding && (entry.remaining * 8).floor().isEven) continue;
+      entry.buff.renderOnShip(canvas, this);
+    }
+  }
+
+  void _renderShields(Canvas canvas) {
+    for (int i = 0; i < min(shieldLayers, 6); i++) {
+      final radius = size.x / 2 + 8 + i * 5.0;
+      canvas.drawCircle(
+        Offset.zero,
+        radius,
+        _ringPaint
+          ..color = Holo.blue.withValues(alpha: 0.14)
+          ..strokeWidth = 6,
+      );
+      canvas.drawCircle(
+        Offset.zero,
+        radius,
+        _ringPaint
+          ..color = Holo.blue.withValues(alpha: 0.6)
+          ..strokeWidth = 1.5,
+      );
+    }
+    if (shieldLayers < maxShieldLayers) {
+      // A partial arc shows how close the next layer is.
+      final radius = size.x / 2 + 8 + min(shieldLayers, 6) * 5.0;
+      canvas.drawArc(
+        Rect.fromCircle(center: Offset.zero, radius: radius),
+        -pi / 2,
+        2 * pi * (shieldRegenTimer / shieldRegenInterval),
+        false,
+        _ringPaint
+          ..color = Holo.blue.withValues(alpha: 0.4)
+          ..strokeWidth = 1.5,
+      );
+    }
+  }
+
+  void _renderBars(Canvas canvas) {
+    final width = size.x + 20;
+    final top = size.y / 2 + 14;
+    final share = (health / maxHealth).clamp(0.0, 1.0);
+    _bar(
+      canvas,
+      top,
+      width,
+      4,
+      share,
+      share > 0.5 ? Holo.green : (share > 0.25 ? Holo.gold : Holo.danger),
+    );
+    _bar(
+      canvas,
+      top + 6,
+      width,
+      3,
+      game.levelManager.getXPProgress(),
+      Holo.teal,
+    );
+  }
+
+  void _bar(
+    Canvas canvas,
+    double top,
+    double width,
+    double height,
+    double share,
+    Color color,
+  ) {
+    canvas.drawRect(
+      Rect.fromLTWH(-width / 2, top, width, height),
+      _barPaint..color = _barBack,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(-width / 2, top, width * share.clamp(0.0, 1.0), height),
+      _barPaint..color = color,
+    );
+  }
 }

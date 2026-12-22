@@ -1,5 +1,6 @@
 import 'package:flame_audio/flame_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../utils/game_logger.dart';
 
 /// Centralized audio management system for the game
 /// Handles background music, sound effects, and audio settings
@@ -37,7 +38,7 @@ class AudioManager {
   /// Initialize the audio system
   /// Loads audio settings from preferences and precaches audio files
   Future<void> initialize() async {
-    print('[AudioManager] Initializing...');
+    GameLogger.debug('Initializing...', tag: 'AudioManager');
 
     // Load saved settings
     await _loadSettings();
@@ -45,7 +46,10 @@ class AudioManager {
     // Precache all audio files (gracefully handle missing files)
     await _precacheAudio();
 
-    print('[AudioManager] Initialized - Muted: $_isMuted, Music: $_musicVolume, SFX: $_sfxVolume');
+    GameLogger.debug(
+      'Initialized - Muted: $_isMuted, Music: $_musicVolume, SFX: $_sfxVolume',
+      tag: 'AudioManager',
+    );
   }
 
   /// Load audio settings from SharedPreferences
@@ -56,7 +60,7 @@ class AudioManager {
       _musicVolume = prefs.getDouble(_musicVolumeKey) ?? 0.5;
       _sfxVolume = prefs.getDouble(_sfxVolumeKey) ?? 0.7;
     } catch (e) {
-      print('[AudioManager] Error loading settings: $e');
+      GameLogger.debug('Error loading settings: $e', tag: 'AudioManager');
     }
   }
 
@@ -68,7 +72,7 @@ class AudioManager {
       await prefs.setDouble(_musicVolumeKey, _musicVolume);
       await prefs.setDouble(_sfxVolumeKey, _sfxVolume);
     } catch (e) {
-      print('[AudioManager] Error saving settings: $e');
+      GameLogger.debug('Error saving settings: $e', tag: 'AudioManager');
     }
   }
 
@@ -93,9 +97,12 @@ class AudioManager {
       try {
         // Try to load the file - if it doesn't exist, just log and continue
         await FlameAudio.audioCache.load(file);
-        print('[AudioManager] Precached: $file');
+        GameLogger.debug('Precached: $file', tag: 'AudioManager');
       } catch (e) {
-        print('[AudioManager] Could not load $file (file may not exist yet): $e');
+        GameLogger.debug(
+          'Could not load $file (file may not exist yet): $e',
+          tag: 'AudioManager',
+        );
       }
     }
   }
@@ -121,9 +128,9 @@ class AudioManager {
       await FlameAudio.bgm.play(musicFile, volume: _musicVolume);
       _isMusicPlaying = true;
       _currentMusic = musicFile;
-      print('[AudioManager] Playing music: $musicFile');
+      GameLogger.debug('Playing music: $musicFile', tag: 'AudioManager');
     } catch (e) {
-      print('[AudioManager] Error playing music: $e');
+      GameLogger.debug('Error playing music: $e', tag: 'AudioManager');
     }
   }
 
@@ -133,9 +140,9 @@ class AudioManager {
       await FlameAudio.bgm.stop();
       _isMusicPlaying = false;
       _currentMusic = null;
-      print('[AudioManager] Music stopped');
+      GameLogger.debug('Music stopped', tag: 'AudioManager');
     } catch (e) {
-      print('[AudioManager] Error stopping music: $e');
+      GameLogger.debug('Error stopping music: $e', tag: 'AudioManager');
     }
   }
 
@@ -143,9 +150,9 @@ class AudioManager {
   Future<void> pauseMusic() async {
     try {
       await FlameAudio.bgm.pause();
-      print('[AudioManager] Music paused');
+      GameLogger.debug('Music paused', tag: 'AudioManager');
     } catch (e) {
-      print('[AudioManager] Error pausing music: $e');
+      GameLogger.debug('Error pausing music: $e', tag: 'AudioManager');
     }
   }
 
@@ -155,9 +162,9 @@ class AudioManager {
 
     try {
       await FlameAudio.bgm.resume();
-      print('[AudioManager] Music resumed');
+      GameLogger.debug('Music resumed', tag: 'AudioManager');
     } catch (e) {
-      print('[AudioManager] Error resuming music: $e');
+      GameLogger.debug('Error resuming music: $e', tag: 'AudioManager');
     }
   }
 
@@ -177,7 +184,10 @@ class AudioManager {
 
   /// Player shooting sound
   Future<void> playShoot() async {
-    await _playSfx(_sfxShoot, volume: _sfxVolume * 0.5); // Quieter since it plays frequently
+    await _playSfx(
+      _sfxShoot,
+      volume: _sfxVolume * 0.5,
+    ); // Quieter since it plays frequently
   }
 
   /// Enemy explosion/death sound
@@ -230,7 +240,7 @@ class AudioManager {
     }
 
     await _saveSettings();
-    print('[AudioManager] Mute toggled: $_isMuted');
+    GameLogger.debug('Mute toggled: $_isMuted', tag: 'AudioManager');
   }
 
   /// Set music volume (0.0 to 1.0)

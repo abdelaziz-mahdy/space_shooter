@@ -1,28 +1,42 @@
 import 'dart:math';
+
 import 'package:flame/components.dart';
+
 import '../components/power_ups/base_power_up.dart';
-import '../components/power_ups/health_power_up.dart';
-import '../components/power_ups/bomb_power_up.dart';
-import '../components/power_ups/magnet_power_up.dart';
 
-/// Factory for creating power-ups
-/// Follows the factory pattern to centralize power-up creation
+/// Creates power-ups. They register themselves with how common they are.
 class PowerUpFactory {
+  PowerUpFactory._();
+
   static final Random _random = Random();
+  static final Map<String, _Entry> _entries = {};
 
-  /// All available power-up types
-  static final List<BasePowerUp Function(Vector2)> _powerUpCreators = [
-    (pos) => HealthPowerUp(position: pos),
-    (pos) => BombPowerUp(position: pos),
-    (pos) => MagnetPowerUp(position: pos),
-  ];
+  static void register(
+    String id,
+    BasePowerUp Function(Vector2 position) creator, {
+    double weight = 1.0,
+  }) => _entries[id] = _Entry(creator, weight);
 
-  /// Create a random power-up at the given position
+  static BasePowerUp create(String id, Vector2 position) =>
+      _entries[id]!.creator(position);
+
   static BasePowerUp createRandom(Vector2 position) {
-    final creator = _powerUpCreators[_random.nextInt(_powerUpCreators.length)];
-    return creator(position);
+    double roll =
+        _random.nextDouble() *
+        _entries.values.fold(0.0, (sum, entry) => sum + entry.weight);
+    for (final entry in _entries.values) {
+      roll -= entry.weight;
+      if (roll <= 0) return entry.creator(position);
+    }
+    return _entries.values.last.creator(position);
   }
 
-  /// Get total number of power-up types
-  static int get typeCount => _powerUpCreators.length;
+  static List<String> getAllIds() => _entries.keys.toList();
+}
+
+class _Entry {
+  const _Entry(this.creator, this.weight);
+
+  final BasePowerUp Function(Vector2) creator;
+  final double weight;
 }

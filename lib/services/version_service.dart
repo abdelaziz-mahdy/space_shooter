@@ -24,7 +24,9 @@ class VersionService {
   /// Load current version from changelog.json (first entry is latest version)
   Future<void> _loadCurrentVersion() async {
     try {
-      final changelogString = await rootBundle.loadString('assets/changelog.json');
+      final changelogString = await rootBundle.loadString(
+        'assets/changelog.json',
+      );
       final changelog = json.decode(changelogString) as List<dynamic>;
 
       if (changelog.isNotEmpty) {
@@ -34,7 +36,11 @@ class VersionService {
         _currentVersion = '0.1.0'; // Fallback if changelog is empty
       }
     } catch (e) {
-      GameLogger.error('Error loading version from changelog.json', tag: 'VersionService', error: e);
+      GameLogger.error(
+        'Error loading version from changelog.json',
+        tag: 'VersionService',
+        error: e,
+      );
       _currentVersion = '0.1.0'; // Fallback version
     }
   }

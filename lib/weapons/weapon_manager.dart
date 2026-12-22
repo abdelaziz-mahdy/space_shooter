@@ -1,117 +1,113 @@
+import 'dart:math';
+
 import 'package:flame/components.dart';
+
+import '../components/enemies/base_enemy.dart';
 import '../components/player_ship.dart';
-import '../factories/weapon_factory.dart';
+import '../config/balance_config.dart';
 import '../config/weapon_unlock_config.dart';
+import '../factories/weapon_factory.dart';
+import '../game/space_shooter_game.dart';
+import '../utils/game_logger.dart';
 import 'weapon.dart';
 
-/// Manages weapon switching and firing for the player
-class WeaponManager extends Component {
-  late Weapon currentWeapon;
-  final List<String> unlockedWeapons = [];
-  final Map<String, Weapon> weaponInstances = {};
-
+/// Owns the player's weapons: which are unlocked, which one is equipped, and
+/// when it fires.
+class WeaponManager extends Component with HasGameReference<SpaceShooterGame> {
   WeaponManager() {
-    // Get all registered weapons and create instances
-    final allWeaponIds = WeaponFactory.getAllIds();
-    for (final weaponId in allWeaponIds) {
-      weaponInstances[weaponId] = WeaponFactory.create(weaponId);
+    for (final id in WeaponFactory.getAllIds()) {
+      _weapons[id] = WeaponFactory.create(id);
     }
+    unlockedWeapons.addAll(WeaponUnlockConfig.getWeaponsForLevel(1));
+    currentWeapon = _weapons[unlockedWeapons.first]!;
+  }
 
-    // Unlock weapons at level 1 by default (typically just pulse_cannon)
-    final defaultWeapons = WeaponUnlockConfig.getWeaponsForLevel(1);
-    unlockedWeapons.addAll(defaultWeapons);
+  static final Random _random = Random();
 
-    // Set pulse cannon as default weapon
-    if (weaponInstances.containsKey('pulse_cannon')) {
-      currentWeapon = weaponInstances['pulse_cannon']!;
-    } else if (weaponInstances.isNotEmpty) {
-      // Fallback to first weapon if pulse cannon not found
-      currentWeapon = weaponInstances.values.first;
-    } else {
-      throw Exception('No weapons registered! Call weapon init() methods before creating WeaponManager');
+  final Map<String, Weapon> _weapons = {};
+  final List<String> unlockedWeapons = [];
+  late Weapon currentWeapon;
+
+  /// Time until the second shot of a Double Tap, or null when none is coming.
+  double? _doubleTapIn;
+
+  /// The best weapon that is unlocked but not equipped, or null.
+  Weapon? get spareWeapon {
+    Weapon? best;
+    int bestLevel = 0;
+    for (final id in unlockedWeapons) {
+      final level = WeaponUnlockConfig.getUnlockLevel(id);
+      if (id == currentWeapon.id || level <= bestLevel) continue;
+      best = _weapons[id];
+      bestLevel = level;
     }
+    return best;
   }
 
   @override
   void update(double dt) {
-    super.update(dt);
-
-    // Update current weapon cooldown
-    currentWeapon.update(dt);
+    final step = dt * game.buffs.fireSpeed;
+    currentWeapon.update(step);
+    final secondRate = game.player.secondWeaponRate;
+    if (secondRate > 0) spareWeapon?.update(step * secondRate);
+    final wait = _doubleTapIn;
+    if (wait != null) _doubleTapIn = wait - step;
   }
 
-  /// Switch to a different weapon by ID
-  void switchWeapon(String weaponId) {
-    if (!isUnlocked(weaponId)) {
-      print('[WeaponManager] Cannot switch to locked weapon: $weaponId');
+  void fire(PlayerShip player, Vector2 direction, BaseEnemy target) {
+    if (_doubleTapIn case final wait? when wait <= 0) {
+      _doubleTapIn = null;
+      currentWeapon.fire(player, direction, target);
+    }
+    if (player.secondWeaponRate > 0) {
+      _fireIfReady(spareWeapon, player, direction, target);
+    }
+    if (!_fireIfReady(currentWeapon, player, direction, target)) return;
+    game.audioManager.playShoot();
+    if (_random.nextDouble() < player.doubleTapChance) {
+      _doubleTapIn = min(
+        BalanceConfig.doubleTapDelay,
+        currentWeapon.getInterval(player) / 2,
+      );
+    }
+  }
+
+  /// Fires every shot that is due, so very fast weapons aren't held back to
+  /// one shot per frame.
+  bool _fireIfReady(
+    Weapon? weapon,
+    PlayerShip player,
+    Vector2 direction,
+    BaseEnemy target,
+  ) {
+    if (weapon == null || !weapon.isReady) return false;
+    while (weapon.isReady) {
+      weapon
+        ..fire(player, direction, target)
+        ..startCooldown(player);
+    }
+    return true;
+  }
+
+  bool isUnlocked(String id) => unlockedWeapons.contains(id);
+
+  void unlockWeapon(String id) {
+    if (!isUnlocked(id)) unlockedWeapons.add(id);
+  }
+
+  void switchWeapon(String id) {
+    final weapon = _weapons[id];
+    if (weapon == null || !isUnlocked(id)) {
+      GameLogger.warning('Cannot equip $id', tag: 'WeaponManager');
       return;
     }
-
-    final weapon = weaponInstances[weaponId];
-    if (weapon != null) {
-      currentWeapon = weapon;
-      final displayName = WeaponUnlockConfig.getDisplayName(weaponId);
-      print('[WeaponManager] Switched to weapon: $displayName');
-    }
+    currentWeapon = weapon;
+    _doubleTapIn = null;
   }
 
-  /// Unlock a new weapon by ID
-  void unlockWeapon(String weaponId) {
-    if (!unlockedWeapons.contains(weaponId)) {
-      unlockedWeapons.add(weaponId);
-      final displayName = WeaponUnlockConfig.getDisplayName(weaponId);
-      print('[WeaponManager] Unlocked weapon: $displayName');
-    }
-  }
-
-  /// Unlock all weapons up to a certain level
-  void unlockWeaponsForLevel(int level) {
-    final weaponsToUnlock = WeaponUnlockConfig.getWeaponsForLevel(level);
-    for (final weaponId in weaponsToUnlock) {
-      unlockWeapon(weaponId);
-    }
-  }
-
-  /// Check if a weapon is unlocked
-  bool isUnlocked(String weaponId) {
-    return unlockedWeapons.contains(weaponId);
-  }
-
-  /// Fire the current weapon
-  void fireCurrentWeapon(
-    PlayerShip player,
-    Vector2? direction,
-    PositionComponent? target,
-  ) {
-    if (direction == null) return;
-
-    if (currentWeapon.canFire()) {
-      currentWeapon.fire(player, direction, target);
-      currentWeapon.resetCooldown(player);
-    }
-  }
-
-  /// Get list of all unlocked weapon IDs
-  List<String> getUnlockedWeapons() {
-    return List.from(unlockedWeapons);
-  }
-
-  /// Get the current weapon ID
-  String getCurrentWeaponId() {
-    return currentWeapon.id;
-  }
-
-  /// Get the current weapon name
-  String getCurrentWeaponName() {
-    return currentWeapon.name;
-  }
-
-  /// Cycle to next unlocked weapon
+  /// Equip the next unlocked weapon.
   void cycleWeapon() {
-    if (unlockedWeapons.length <= 1) return;
-
-    final currentIndex = unlockedWeapons.indexOf(currentWeapon.id);
-    final nextIndex = (currentIndex + 1) % unlockedWeapons.length;
-    switchWeapon(unlockedWeapons[nextIndex]);
+    final next = unlockedWeapons.indexOf(currentWeapon.id) + 1;
+    switchWeapon(unlockedWeapons[next % unlockedWeapons.length]);
   }
 }

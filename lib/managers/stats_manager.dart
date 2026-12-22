@@ -1,55 +1,43 @@
 import 'package:flame/components.dart';
+
 import '../game/space_shooter_game.dart';
 
+/// Numbers of the current run, for the HUD, score and death recap.
 class StatsManager extends Component with HasGameReference<SpaceShooterGame> {
+  static const int scorePerKill = 10;
+  static const int scorePerWave = 100;
+
   int enemiesKilled = 0;
+  int bossesKilled = 0;
+  double damageDealt = 0;
   double timeAlive = 0;
   int currentWave = 1;
   int enemiesInWave = 0;
   int enemiesKilledInWave = 0;
 
-  StatsManager({required SpaceShooterGame game});
-
-  void incrementKills() {
+  void recordKill({required bool isBoss}) {
     enemiesKilled++;
     enemiesKilledInWave++;
+    if (isBoss) bossesKilled++;
   }
 
-  void startWave(int waveNumber, int enemyCount) {
-    print('[StatsManager] startWave called - wave $waveNumber');
-    currentWave = waveNumber;
+  void startWave(int wave, int enemyCount) {
+    currentWave = wave;
     enemiesInWave = enemyCount;
     enemiesKilledInWave = 0;
   }
 
-  bool isWaveComplete() {
-    return enemiesKilledInWave >= enemiesInWave;
-  }
-
-  int getEnemiesKilledThisWave() {
-    return enemiesKilledInWave;
-  }
-
   @override
-  void update(double dt) {
-    super.update(dt);
-
-    // Only count time when game is not paused
-    if (!game.isPaused) {
-      timeAlive += dt;
-    }
-  }
+  void update(double dt) => timeAlive += dt;
 
   String getTimeAliveFormatted() {
-    final minutes = (timeAlive / 60).floor();
-    final seconds = (timeAlive % 60).floor();
-    return '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
+    final seconds = timeAlive.floor();
+    return '${(seconds ~/ 60).toString().padLeft(2, '0')}:'
+        '${(seconds % 60).toString().padLeft(2, '0')}';
   }
 
-  /// Calculate current score (same formula as game over screen)
-  int getCurrentScore() {
-    final timeAliveSeconds = timeAlive.toInt();
-    final wavesCompleted = currentWave - 1; // Current wave not completed yet
-    return (enemiesKilled * 10) + (wavesCompleted * 100) + timeAliveSeconds;
-  }
+  int getCurrentScore() =>
+      enemiesKilled * scorePerKill +
+      (currentWave - 1) * scorePerWave +
+      timeAlive.toInt();
 }

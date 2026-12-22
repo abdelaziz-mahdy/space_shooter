@@ -1,5 +1,72 @@
 [
   {
+    "version": "0.6.0",
+    "title": "Bigger, Faster, Stranger",
+    "date": "2026-12-21",
+    "sections": [
+      {
+        "title": "New Bosses",
+        "emoji": "👾",
+        "items": [
+          "Mirage hides among three copies of itself. Find the real one!",
+          "Leviathan is a giant space snake with a weak spot on its tail",
+          "Singularity is a black hole that pulls you in and bends your shots",
+          "Timekeeper sweeps the screen with clock hands and can turn back time"
+        ]
+      },
+      {
+        "title": "New Weapons",
+        "emoji": "🔫",
+        "items": [
+          "Arc Blade: flies out and cuts again on its way back",
+          "Prism Bouncer: jumps from enemy to enemy",
+          "Gravity Well: pulls enemies together, then pops",
+          "Nova Mines: a ring of mines around your ship"
+        ]
+      },
+      {
+        "title": "New Power-ups and Upgrades",
+        "emoji": "✨",
+        "items": [
+          "5 new power-ups: Shield Cell, Overdrive, Stasis, XP Surge and Phase Cloak",
+          "25 new upgrades, many made for one weapon",
+          "Weapon Master lets a second weapon shoot too"
+        ]
+      },
+      {
+        "title": "New Screens",
+        "emoji": "🎨",
+        "items": [
+          "Codex: look up every weapon, boss, enemy, power-up and upgrade",
+          "Every menu redesigned, and easier to use on phones",
+          "Game over shows what destroyed you",
+          "Pick upgrades with keys 1 to 3, pause with Esc, see your stats with Tab"
+        ]
+      },
+      {
+        "title": "Faster",
+        "emoji": "⚡",
+        "items": [
+          "Big fights stay smooth, even with 100 enemies on screen"
+        ]
+      },
+      {
+        "title": "Bug Fixes",
+        "emoji": "🐛",
+        "items": [
+          "The right boss now shows up on waves 20, 35 and 45",
+          "The game no longer gets stuck after wave 55",
+          "Closing your stats no longer restarts the wave",
+          "XP Boost and combo XP now work",
+          "Fast weapons now shoot as fast as they should",
+          "A big XP orb can now give more than one level",
+          "Berserker Rage now works",
+          "Boss turrets, mines and barriers can now be destroyed"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.5.0",
     "title": "Holographic Update",
     "date": "2026-06-20",

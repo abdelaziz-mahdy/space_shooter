@@ -576,94 +576,37 @@ class PulseCannon extends Weapon {
 
 **Why:** Game components must respect pause state. Forgetting to check `game.isPaused` in any component leads to subtle bugs (e.g., orbital drones firing during pause).
 
-**Pattern: Use `BaseGameComponent` for all game logic components - ZERO code changes needed!**
-
-All game components should extend from the pause-aware hierarchy:
-- `BaseGameComponent` - Base for all game components (enforces pause automatically)
-- `BaseRenderedComponent` (extends `BaseGameComponent`) - For rendered components (rendered stuff automatically pauses)
-- `BaseEnemy` (extends `BaseRenderedComponent`) - For all enemies (all enemies automatically pause)
-
-**✅ GOOD - Migration is SIMPLE (just change parent class):**
+**Pattern:** extend `BaseRenderedComponent`, or a class built on it such as `BaseEnemy`, `EnemyPart` or `Boss`. Its `updateTree()` stops the component and all its children while the game is paused, so no component needs its own check.
 
 ```dart
-// BEFORE: Manual pause check
-class OrbitalDrone extends PositionComponent {
+class SpinningBlade extends BaseRenderedComponent {
   @override
   void update(double dt) {
-    if (game.isPaused) return; // Easy to forget!
-    // ... game logic
-  }
-}
-
-// AFTER: Just change parent class, keep update() as-is!
-class OrbitalDrone extends BaseGameComponent {
-  @override
-  void update(double dt) {
-    super.update(dt); // This calls pause check automatically!
-    // ... game logic (pause check already happened)
-  }
-}
-```
-
-**How It Works - Simple and Elegant:**
-
-The pause check is enforced in `BaseGameComponent.update()`:
-
-```dart
-abstract class BaseGameComponent extends PositionComponent {
-  @override
-  void update(double dt) {
-    // Check pause FIRST
-    if (game.isPaused) return; // Blocks all further updates
-
-    // Only call super.update() if not paused
-    // This allows ALL subclass update() methods to run normally
     super.update(dt);
+    // Only runs while the game is not paused.
   }
+
+  @override
+  void renderShape(Canvas canvas) { /* draw here, not in render() */ }
 }
 ```
 
-When a component overrides `update()`:
-1. `BaseGameComponent.update(dt)` is called first
-2. Pause check happens - if paused, returns immediately
-3. If not paused, calls `super.update(dt)` which continues the chain
-4. Subclass's `update()` method runs normally
+The same base class skips drawing off screen. Override `cullMargin` when something draws far from its `position`.
 
-**Migration Steps (Super Simple!):**
+**Rule:** Never write `if (game.isPaused) return;` in a component. Extend the right base class.
 
-1. Change `extends PositionComponent` to `extends BaseGameComponent`
-   - Or better: `extends BaseRenderedComponent` if it needs rendering
-   - Or: `extends BaseEnemy` if it's an enemy type
-   - **That's it!** No other changes needed.
+---
 
-2. Remove any manual pause checks:
-   ```dart
-   // BEFORE
-   @override
-   void update(double dt) {
-     if (game.isPaused) return; // Remove this!
-     // ... logic
-   }
+### 8b. **Performance - Draw Once, Reuse, Skip**
 
-   // AFTER
-   @override
-   void update(double dt) {
-     super.update(dt); // Pause check happens automatically here
-     // ... logic
-   }
-   ```
+These keep 100 enemies at 60 fps in a browser. Use them for new content:
 
-**Benefits:**
-
-1. ✅ **Zero code changes** - Just change parent class, everything works
-2. ✅ **Can't forget pause check** - Enforced by base class, not optional
-3. ✅ **Single source of truth** - One place where pause logic lives
-4. ✅ **Cleaner code** - No repeated pause checks in every component
-5. ✅ **Safer refactoring** - New components automatically safe
-6. ✅ **Consistent behavior** - All components pause together
-7. ✅ **Backward compatible** - Works with existing `update()` overrides
-
-**Rule:** ALL components that have game logic MUST extend from the pause-aware hierarchy (`BaseGameComponent`, `BaseRenderedComponent`, or `BaseEnemy`). Just change the parent class - zero other code changes needed!
+- **Shapes:** `Holo.sprite()` and `drawBody()` paint a shape once and reuse the picture. Pass a key that is different for every look. Never use blur in code that runs every frame.
+- **Particles, rings, numbers, words:** call `game.effects`. Never add a component for a short-lived effect that `EffectsLayer` can draw.
+- **Hits:** give a new kind of object a `CollisionLayer`, so it is only compared with what it can touch.
+- **Damage:** go through `Combat` (`strike`, `chain`, `explode`), so crits, lifesteal and upgrades work for every weapon.
+- **HUD:** listen to `game.hudClock` (ten times a second). Never rebuild a widget every frame.
+- **Timers:** use `Every` instead of a hand-written countdown.
 
 ---
 

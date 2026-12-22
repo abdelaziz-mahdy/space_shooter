@@ -1,84 +1,46 @@
 import 'dart:ui';
+
 import 'package:flame/components.dart';
-import '../utils/visual_center_mixin.dart';
+
+import '../rendering/holographic.dart';
 import 'base_rendered_component.dart';
-import '../game/space_shooter_game.dart';
 
-/// Visual beam effect for railgun
-class BeamEffect extends BaseRenderedComponent
-    with HasVisualCenter {
-  final Vector2 startPosition;
-  final Vector2 endPosition;
-  final Color beamColor;
-  final double beamWidth;
-  double lifetime = 0;
-  static const double maxLifetime = 0.15; // Beam lasts 150ms
-
+/// Straight beam between two world points; fades out quickly.
+class BeamEffect extends BaseRenderedComponent {
   BeamEffect({
-    required this.startPosition,
-    required this.endPosition,
-    this.beamColor = const Color(0xFF00FFFF),
-    this.beamWidth = 4.0,
-  }) : super(
-          position: startPosition,
-          size: Vector2.zero(), // We'll render manually
-        );
+    required Vector2 from,
+    required Vector2 to,
+    this.color = Holo.teal,
+    this.width = 4.0,
+    this.life = 0.15,
+  }) : _to = Offset(to.x - from.x, to.y - from.y),
+       super(position: from.clone(), size: Vector2.zero(), priority: 10);
+
+  final Offset _to;
+  final Color color;
+  final double width;
+  final double life;
+  double _age = 0;
 
   @override
-  Future<void> onLoad() async {
-    await super.onLoad();
-    anchor = Anchor.center;
-  }
-
-  @override
-  Vector2 getVisualCenter() => startPosition.clone();
+  double get cullMargin => double.infinity;
 
   @override
   void update(double dt) {
     super.update(dt);
-
-    lifetime += dt;
-
-    if (lifetime >= maxLifetime) {
-      removeFromParent();
-    }
+    _age += dt;
+    if (_age >= life) removeFromParent();
   }
 
   @override
   void renderShape(Canvas canvas) {
-    // Calculate fade out effect
-    final alpha = (1.0 - (lifetime / maxLifetime)).clamp(0.0, 1.0);
-
-    // Draw outer glow
-    final glowPaint = Paint()
-      ..color = beamColor.withValues(alpha: alpha * 0.3)
-      ..strokeWidth = beamWidth * 3
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-
-    // Draw main beam
-    final beamPaint = Paint()
-      ..color = beamColor.withValues(alpha: alpha)
-      ..strokeWidth = beamWidth
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-
-    // Draw inner core (bright)
-    final corePaint = Paint()
-      ..color = const Color(0xFFFFFFFF).withValues(alpha: alpha)
-      ..strokeWidth = beamWidth * 0.5
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-
-    // Convert world positions to local canvas positions
-    final localStart = Offset.zero; // Start is at our position
-    final localEnd = Offset(
-      endPosition.x - startPosition.x,
-      endPosition.y - startPosition.y,
+    Holo.drawLine(
+      canvas,
+      Offset.zero,
+      _to,
+      color: color,
+      width: width,
+      opacity: (1 - _age / life).clamp(0.0, 1.0),
     );
-
-    canvas.drawLine(localStart, localEnd, glowPaint);
-    canvas.drawLine(localStart, localEnd, beamPaint);
-    canvas.drawLine(localStart, localEnd, corePaint);
   }
 }

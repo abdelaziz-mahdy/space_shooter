@@ -1,96 +1,219 @@
 import 'dart:math';
 import 'dart:ui';
-import 'package:flame/components.dart';
+
 import 'package:flame/collisions.dart';
-import '../../game/space_shooter_game.dart';
-import '../../utils/visual_center_mixin.dart';
-import '../../utils/position_util.dart';
+import 'package:flame/components.dart';
+
+import '../../collision/layered_broadphase.dart';
 import '../../config/balance_config.dart';
-import '../base_rendered_component.dart';
-import '../damage_number.dart';
-import '../loot.dart';
+import '../../config/enemy_catalog.dart';
 import '../../factories/power_up_factory.dart';
+import '../../rendering/holographic.dart';
+import '../../utils/position_util.dart';
+import '../../utils/visual_center_mixin.dart';
+import '../base_rendered_component.dart';
 import '../player_ship.dart';
 
-/// Abstract base class for all enemy types
-/// Provides common functionality like health, damage, loot drops, and collision handling
+/// Base class for every enemy and boss: health, status effects, contact
+/// damage, loot and the status overlay above the ship.
 abstract class BaseEnemy extends BaseRenderedComponent
-    with CollisionCallbacks, HasVisualCenter {
-  final PlayerShip player;
-  final int wave;
-
-  double health;
-  final double maxHealth;
-  final double speed;
-  final int lootValue;
-  final Color color;
-  double contactDamage;
-
-  // Death guard to prevent double-death
-  bool isDying = false;
-
-  // Freeze effect
-  bool isFrozen = false;
-  double freezeTimer = 0;
-  double freezeSlowMultiplier = 1.0;
-
-  // Bleed effect
-  bool isBleeding = false;
-  double bleedTimer = 0;
-  double bleedDamagePerSecond = 0;
-  static const double bleedDuration = 3.0; // 3 seconds
-
-  // Damage number rate limiting (for performance at high levels)
-  double _lastDamageNumberTime = 0;
-  double _accumulatedDamage = 0;
-  bool _wasLastCrit = false;
-
-  // Collision behavior
-  static const double bossHealthThreshold = 100.0; // Enemies with health >= this survive collision
-
+    with CollisionCallbacks, HasVisualCenter
+    implements HasCollisionLayer {
   BaseEnemy({
-    required Vector2 position,
+    required super.position,
     required this.player,
     required this.wave,
     required this.health,
     required this.speed,
     required this.lootValue,
     required this.color,
-    required Vector2 size,
+    required super.size,
     this.contactDamage = 10.0,
-  })  : maxHealth = health,
-        super(position: position, size: size);
+  }) : maxHealth = health;
+
+  /// Enemies with at least this much health survive ramming the player.
+  static const double bossHealthThreshold = 100.0;
+  static const double bleedDuration = 3.0;
+  static const double freezeSpeed = 0.3;
+
+  /// XP orb sizes, biggest first, so a big reward drops few orbs.
+  static const List<int> _orbTiers = [250, 100, 50, 25, 10, 5, 1];
+
+  static final Random _random = Random();
+  static final Paint _barBack = Paint()..color = const Color(0xCC1A2530);
+  static final Paint _barFill = Paint();
+  static final Paint _status = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2;
+
+  final PlayerShip player;
+  final int wave;
+  double health;
+  double maxHealth;
+  final double speed;
+  final int lootValue;
+  final Color color;
+  double contactDamage;
+
+  /// Factory ID, set when the factory creates this enemy.
+  String typeId = '';
+
+  bool isDying = false;
+
+  bool isFrozen = false;
+  double freezeTimer = 0;
+
+  bool isBleeding = false;
+  double bleedTimer = 0;
+  double bleedDamagePerSecond = 0;
+
+  double _lastHitTime = double.negativeInfinity;
+  double _lastNumberTime = double.negativeInfinity;
+  double _pendingNumber = 0;
+  bool _pendingCrit = false;
+
+  // === What subclasses describe ===
+
+  /// Add the hitbox that matches this enemy's shape.
+  Future<void> addHitbox();
+
+  /// Move, aim and attack.
+  void updateMovement(double dt);
+
+  /// False while weapons should not aim at this enemy (cloaked, shielded).
+  bool get isTargetable => true;
+
+  /// False for boss parts and decoys: they don't hold up the wave.
+  bool get countsForWave => true;
+
+  /// Whether the bar above the ship is drawn; a disguise may hide it.
+  bool get showsHealthBar => isBoss || health < maxHealth;
+
+  /// Ramming the player destroys small ships. Judged by max health, so a
+  /// weakened boss still survives the ram.
+  bool get diesOnContact => maxHealth < bossHealthThreshold;
+
+  bool get isBoss => EnemyCatalog.find(typeId) is BossInfo;
+
+  String get displayName => EnemyCatalog.find(typeId)?.name ?? 'Unknown ship';
+
+  /// Change incoming damage, e.g. armour or a shield.
+  double modifyIncomingDamage(double damage) => damage;
+
+  /// Extra behaviour at the moment of death.
+  void onDeath() {}
+
+  @override
+  int get collisionLayer => CollisionLayer.enemy;
+
+  @override
+  double get cullMargin => isBoss ? 400 : 110;
+
+  @override
+  Vector2 getVisualCenter() => position.clone();
+
+  // === Lifecycle ===
 
   @override
   Future<void> onLoad() async {
     await super.onLoad();
     anchor = Anchor.center;
-
-    // Subclasses should add their own hitboxes
     await addHitbox();
   }
 
   @override
-  Vector2 getVisualCenter() => position.clone();
-
-  /// Override this to add custom hitbox for each enemy type
-  Future<void> addHitbox();
-
-  /// Override this for custom movement behavior
-  void updateMovement(double dt);
-
-  /// Override this to make enemy non-targetable (e.g., invulnerable bosses)
-  /// When false, weapons and auto-targeting will skip this enemy
-  bool get isTargetable => true;
-
-  /// Apply freeze effect to this enemy
-  void applyFreeze(double duration) {
-    isFrozen = true;
-    freezeTimer = duration;
-    freezeSlowMultiplier = 0.3; // Move at 30% speed when frozen
+  void onMount() {
+    super.onMount();
+    game.registerEnemy(this);
   }
 
-  /// Apply bleed effect to this enemy
+  @override
+  void onRemove() {
+    game.unregisterEnemy(this);
+    super.onRemove();
+  }
+
+  @override
+  void updateTree(double dt) => super.updateTree(dt * game.buffs.enemyTime);
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+
+    if (isFrozen) {
+      freezeTimer -= dt;
+      if (freezeTimer <= 0) isFrozen = false;
+    }
+
+    if (isBleeding) {
+      health -= bleedDamagePerSecond * dt;
+      if (health <= 0) {
+        die();
+        return;
+      }
+      bleedTimer -= dt;
+      if (bleedTimer <= 0) isBleeding = false;
+    }
+
+    updateMovement(dt);
+  }
+
+  /// Movement speed after freezing and the player's slow effects.
+  double getEffectiveSpeed() =>
+      speed * (isFrozen ? freezeSpeed : 1.0) * player.enemyTimeScale;
+
+  // === Movement helpers ===
+
+  Vector2 get toPlayer => (player.position - position).normalized();
+
+  double get distanceToPlayer => position.distanceTo(player.position);
+
+  /// Move along [direction] at [pace] times the effective speed.
+  void moveAlong(Vector2 direction, double dt, {double pace = 1}) =>
+      position.addScaled(direction, getEffectiveSpeed() * pace * dt);
+
+  /// Turn the nose toward [direction].
+  void faceToward(Vector2 direction) =>
+      angle = atan2(direction.y, direction.x) + pi / 2;
+
+  /// Stay between [near] and [far] from the player, circling in between.
+  void keepRange(
+    double dt, {
+    required double near,
+    required double far,
+    double strafe = 1,
+  }) {
+    final direction = toPlayer;
+    final distance = distanceToPlayer;
+    if (distance < near) {
+      moveAlong(direction, dt, pace: -1);
+    } else if (distance > far) {
+      moveAlong(direction, dt);
+    } else {
+      moveAlong(Vector2(-direction.y, direction.x), dt, pace: strafe);
+    }
+  }
+
+  /// Regular-polygon hitbox filling this enemy's box.
+  void addPolygonHitbox(int sides, {double rotation = -pi / 2}) {
+    add(
+      PolygonHitbox([
+        for (int i = 0; i < sides; i++)
+          Vector2(
+            size.x / 2 * (1 + cos(rotation + i * 2 * pi / sides)),
+            size.y / 2 * (1 + sin(rotation + i * 2 * pi / sides)),
+          ),
+      ]),
+    );
+  }
+
+  // === Damage ===
+
+  void applyFreeze(double duration) {
+    isFrozen = true;
+    freezeTimer = max(freezeTimer, duration);
+  }
+
   void applyBleed(double damagePerSecond) {
     if (damagePerSecond <= 0) return;
     isBleeding = true;
@@ -98,237 +221,108 @@ abstract class BaseEnemy extends BaseRenderedComponent
     bleedDamagePerSecond = damagePerSecond;
   }
 
-  /// Get current effective speed (accounting for freeze and global time scale)
-  double getEffectiveSpeed() {
-    final globalTimeScale = game.player.globalTimeScale ?? 1.0;
-    return speed * freezeSlowMultiplier * globalTimeScale;
+  /// Hurt this enemy and show the number. Weapons should go through
+  /// `Combat.strike`, which adds crits, lifesteal and on-hit effects.
+  void takeDamage(
+    double damage, {
+    bool isCrit = false,
+    bool showDamageNumber = true,
+  }) {
+    if (isDying) return;
+    final amount = modifyIncomingDamage(damage);
+    health -= amount;
+    if (amount > 0) {
+      _lastHitTime = game.gameTime;
+      game.statsManager.damageDealt += min(amount, health + amount);
+    }
+
+    if (showDamageNumber && amount > 0) _showNumber(amount, isCrit);
+
+    if (player.bleedDamage > 0 && amount > 0) {
+      final waveScale =
+          1.0 +
+          (game.enemyManager.currentWave - 1) *
+              BalanceConfig.bleedDamageWaveMultiplier;
+      applyBleed(player.bleedDamage * waveScale);
+    }
+
+    if (health <= 0) die();
   }
 
-  @override
-  void update(double dt) {
-    super.update(dt);
-
-    // Update freeze timer
-    if (isFrozen) {
-      freezeTimer -= dt;
-      if (freezeTimer <= 0) {
-        isFrozen = false;
-        freezeTimer = 0;
-        freezeSlowMultiplier = 1.0;
-      }
-    }
-
-    // Update bleed effect
-    if (isBleeding) {
-      bleedTimer -= dt;
-      // Apply bleed damage over time (no damage number to avoid spam)
-      final bleedDamage = bleedDamagePerSecond * dt;
-      health -= bleedDamage;
-
-      if (health <= 0) {
-        die();
-        return;
-      }
-
-      if (bleedTimer <= 0) {
-        isBleeding = false;
-        bleedTimer = 0;
-        bleedDamagePerSecond = 0;
-      }
-    }
-
-    // Call custom movement logic
-    updateMovement(dt);
-  }
-
-  /// Take damage with optional damage modification
-  /// Shows damage number automatically - weapons don't need to handle this
-  void takeDamage(double damage, {bool isCrit = false, bool showDamageNumber = true}) {
-    final actualDamage = modifyIncomingDamage(damage);
-    health -= actualDamage;
-
-    // Accumulate damage and show merged numbers every 50ms
-    if (showDamageNumber && actualDamage > 0) {
-      final now = game.gameTime;
-      _accumulatedDamage += actualDamage;
-      _wasLastCrit = _wasLastCrit || isCrit; // Track if any hit was a crit
-
-      if (now - _lastDamageNumberTime >= BalanceConfig.damageNumberCooldown) {
-        final damageNumber = DamageNumber(
-          position: position.clone(),
-          damage: _accumulatedDamage,
-          isCrit: _wasLastCrit,
-        );
-        game.world.add(damageNumber);
-        _lastDamageNumberTime = now;
-        _accumulatedDamage = 0;
-        _wasLastCrit = false;
-      }
-    }
-
-    // Apply bleed effect if player has bleed damage
-    // Scale bleed damage with current wave (1 + 0.3 per wave after wave 1)
-    if (player.bleedDamage > 0) {
-      final waveMultiplier = 1.0 + ((game.enemyManager.getCurrentWave() - 1) * BalanceConfig.bleedDamageWaveMultiplier);
-      final scaledBleedDamage = player.bleedDamage * waveMultiplier;
-      applyBleed(scaledBleedDamage);
-    }
-
-    if (health <= 0) {
-      die();
-    }
-  }
-
-  /// Override this to modify incoming damage (e.g., Tank's damage reduction)
-  double modifyIncomingDamage(double damage) {
-    return damage;
-  }
-
-  /// Override this for custom death behavior (e.g., Kamikaze's explosion)
-  void onDeath() {
-    // Subclasses can override for custom death effects
-  }
-
-  /// Find the closest loot within merge radius from position, or null if none exist
-  Loot? _findClosestLootNearby(Vector2 dropPosition) {
-    Loot? closestLoot;
-    double closestDistance = BalanceConfig.lootMergeRadius;
-
-    // Find all nearby loot entities
-    final allLoot = game.world.children.whereType<Loot>();
-    for (final loot in allLoot) {
-      final distance = PositionUtil.getDistance(
-        PositionComponent(position: dropPosition),
-        loot,
-      );
-      if (distance < closestDistance && distance <= BalanceConfig.lootMergeRadius) {
-        closestDistance = distance;
-        closestLoot = loot;
-      }
-    }
-
-    return closestLoot;
-  }
-
-  /// Drop or merge a single loot value, preferring to merge with nearby loot
-  void _dropOrMergeLoot(Vector2 dropPosition, int xpValue) {
-    // Try to find existing loot to merge with
-    final closestLoot = _findClosestLootNearby(dropPosition);
-
-    if (closestLoot != null) {
-      // Merge with existing loot by increasing its XP value
-      // This is more efficient than creating a new entity
-      closestLoot.xpValue += xpValue;
-    } else {
-      // No nearby loot, create a new one
-      final loot = Loot(
-        position: dropPosition,
-        xpValue: xpValue,
-      );
-      game.world.add(loot);
-    }
-  }
-
-  /// Drop XP in merged cores to reduce entity count
-  /// XP tiers: 1 XP (cyan), 5 XP (green), 10 XP (yellow), 25 XP (orange), 50 XP (pink), 100 XP (red), 250 XP (purple)
-  void _dropMergedXP(int totalXP) {
-    if (totalXP <= 0) return;
-
-    // Merge into larger cores for better performance
-    // Priority: 250 > 100 > 50 > 25 > 10 > 5 > 1
-    int remaining = totalXP;
-
-    // Drop 250 XP cores (purple) - mega orbs
-    while (remaining >= 250) {
-      final dropPosition = position.clone() + Vector2.random() * 20 - Vector2.all(10);
-      _dropOrMergeLoot(dropPosition, 250);
-      remaining -= 250;
-    }
-
-    // Drop 100 XP cores (red) - huge orbs
-    while (remaining >= 100) {
-      final dropPosition = position.clone() + Vector2.random() * 20 - Vector2.all(10);
-      _dropOrMergeLoot(dropPosition, 100);
-      remaining -= 100;
-    }
-
-    // Drop 50 XP cores (pink) - very large orbs
-    while (remaining >= 50) {
-      final dropPosition = position.clone() + Vector2.random() * 20 - Vector2.all(10);
-      _dropOrMergeLoot(dropPosition, 50);
-      remaining -= 50;
-    }
-
-    // Drop 25 XP cores (orange) - large orbs
-    while (remaining >= 25) {
-      final dropPosition = position.clone() + Vector2.random() * 20 - Vector2.all(10);
-      _dropOrMergeLoot(dropPosition, 25);
-      remaining -= 25;
-    }
-
-    // Drop 10 XP cores (yellow) - medium orbs
-    while (remaining >= 10) {
-      final dropPosition = position.clone() + Vector2.random() * 20 - Vector2.all(10);
-      _dropOrMergeLoot(dropPosition, 10);
-      remaining -= 10;
-    }
-
-    // Drop 5 XP cores (green) - small orbs
-    while (remaining >= 5) {
-      final dropPosition = position.clone() + Vector2.random() * 20 - Vector2.all(10);
-      _dropOrMergeLoot(dropPosition, 5);
-      remaining -= 5;
-    }
-
-    // Drop remaining 1 XP cores (cyan) - tiny orbs
-    for (int i = 0; i < remaining; i++) {
-      final dropPosition = position.clone() + Vector2.random() * 20 - Vector2.all(10);
-      _dropOrMergeLoot(dropPosition, 1);
-    }
-  }
-
-  /// Called when enemy dies - handles loot drops and cleanup
-  void die() {
-    // Prevent double-death (race condition when multiple damage sources kill enemy simultaneously)
-    if (isDying) {
-      print('[BaseEnemy] die() called but already dying - IGNORED for ${runtimeType}');
+  /// Rapid hits add up into one number instead of a wall of text.
+  void _showNumber(double amount, bool isCrit) {
+    _pendingNumber += amount;
+    _pendingCrit = _pendingCrit || isCrit;
+    final isLastHit = health <= 0;
+    if (!isLastHit &&
+        game.gameTime - _lastNumberTime < BalanceConfig.damageNumberCooldown) {
       return;
     }
+    game.effects.damage(position, _pendingNumber, isCrit: _pendingCrit);
+    _lastNumberTime = game.gameTime;
+    _pendingNumber = 0;
+    _pendingCrit = false;
+  }
+
+  /// The one way an enemy dies: effects, loot, kill count, removal.
+  void die() {
+    if (isDying) return;
     isDying = true;
 
-    print('[BaseEnemy] die() called for ${runtimeType} - wave=${game.enemyManager.getCurrentWave()}, isMounted=$isMounted');
-
-    // Play explosion sound
     game.audioManager.playExplosion();
-
-    // Call custom death behavior first
+    _playDeathEffect();
     onDeath();
-
-    // Drop XP loot - merge into higher-tier cores to reduce entity count
-    _dropMergedXP(lootValue);
-
-    // Random chance to drop power-up (affected by player luck)
-    final random = Random();
-    final dropChance = 0.08 + (player.luck * 0.1); // Base 8% + luck bonus
-
-    if (random.nextDouble() < dropChance) {
-      // Create random power-up using factory
-      final powerUp = PowerUpFactory.createRandom(position.clone());
-      game.world.add(powerUp);
-      print('[${runtimeType}] Dropped power-up: ${powerUp.runtimeType}');
-    }
-
-    // Increment kill count
-    final beforeKills = game.statsManager.enemiesKilledInWave;
-    game.statsManager.incrementKills();
-    final afterKills = game.statsManager.enemiesKilledInWave;
-    print('[BaseEnemy] Kill count incremented: ${beforeKills} -> ${afterKills} (total in wave)');
-
-    // Add kill to combo meter
-    game.comboManager.addKill();
-
-    print('[BaseEnemy] Calling removeFromParent() for ${runtimeType}');
+    _dropXP(lootValue);
+    _dropPowerUps();
+    game.onEnemyKilled(this);
     removeFromParent();
+  }
+
+  void _playDeathEffect() {
+    game.effects.burst(
+      position,
+      color,
+      count: isBoss ? 70 : (6 + size.x / 4).round(),
+      speed: isBoss ? 340 : 150,
+      life: isBoss ? 1.1 : 0.5,
+      size: isBoss ? 9 : 5,
+    );
+    game.effects.ring(
+      position,
+      size.x * (isBoss ? 3 : 1.1),
+      color,
+      life: isBoss ? 0.8 : 0.35,
+      width: isBoss ? 6 : 2.5,
+    );
+  }
+
+  void _dropPowerUps() {
+    final chance =
+        BalanceConfig.powerUpDropChance +
+        player.luck * BalanceConfig.powerUpDropPerLuck;
+    final guaranteed = isBoss ? BalanceConfig.bossPowerUpDrops : 0;
+    for (int i = 0; i < guaranteed; i++) {
+      final offset =
+          Vector2(_random.nextDouble() - 0.5, _random.nextDouble() - 0.5) * 90;
+      game.world.add(PowerUpFactory.createRandom(position + offset));
+    }
+    if (guaranteed == 0 && _random.nextDouble() < chance) {
+      game.world.add(PowerUpFactory.createRandom(position.clone()));
+    }
+  }
+
+  void _dropXP(int total) {
+    int remaining = total;
+    for (final tier in _orbTiers) {
+      while (remaining >= tier) {
+        final drop =
+            position +
+            Vector2(_random.nextDouble() - 0.5, _random.nextDouble() - 0.5) *
+                20;
+        game.dropXP(drop, tier);
+        remaining -= tier;
+      }
+    }
   }
 
   @override
@@ -337,109 +331,100 @@ abstract class BaseEnemy extends BaseRenderedComponent
     PositionComponent other,
   ) {
     super.onCollisionStart(intersectionPoints, other);
+    if (other is! PlayerShip || isDying) return;
 
-    if (other is PlayerShip) {
-      // Calculate pushback direction (away from enemy)
-      final pushbackDirection = PositionUtil.getDirectionTo(this, other);
-
-      // Deal damage with pushback
-      other.takeDamage(contactDamage, pushbackDirection: pushbackDirection);
-
-      // Apply thorns damage reflection
+    if (contactDamage > 0) {
+      other.takeDamage(
+        contactDamage,
+        pushbackDirection: PositionUtil.getDirectionTo(this, other),
+        source: displayName,
+      );
       if (player.thornsPercent > 0) {
-        final thornsDamage = contactDamage * player.thornsPercent; // thornsPercent already a fraction (0.0-0.5)
-
-        // Show thorns damage with special visual indicator
-        final thornsDamageNumber = DamageNumber(
-          position: position.clone(),
-          damage: thornsDamage,
-          isThorns: true,
-        );
-        game.world.add(thornsDamageNumber);
-
-        // Apply the damage (without showing duplicate damage number)
-        takeDamage(thornsDamage, showDamageNumber: false);
+        final thorns = contactDamage * player.thornsPercent;
+        game.effects.thorns(position, thorns);
+        takeDamage(thorns, showDamageNumber: false);
       }
+    }
+    if (diesOnContact) die();
+  }
 
-      // Only kill weak enemies on collision, bosses survive
-      // Bosses have high max HP and should not die from ramming
-      // Use maxHealth instead of health to prevent damaged bosses from dying
-      if (maxHealth < bossHealthThreshold) {
-        die(); // Small enemies die on collision with player
-      }
+  // === Drawing ===
+
+  /// 1 right after a hit, fading to 0.
+  double get hitFlash =>
+      (1 - (game.gameTime - _lastHitTime) * 5).clamp(0.0, 1.0);
+
+  /// Draw a holographic body whose shape never changes. It is painted once per
+  /// [key] and size, then reused; only the hit flash draws it live.
+  void drawBody(
+    Canvas canvas,
+    String key,
+    Path Function() path, {
+    Color? tint,
+    double strokeWidth = 1.6,
+    double opacity = 1,
+  }) {
+    final bodyColor = tint ?? color;
+    Holo.sprite(canvas, key, size.x, size.y, (c) {
+      Holo.drawShape(c, path(), color: bodyColor, strokeWidth: strokeWidth);
+    }, opacity: opacity);
+    final flash = hitFlash * opacity;
+    if (flash > 0) {
+      Holo.drawShape(
+        canvas,
+        path(),
+        color: Holo.white.withValues(alpha: flash),
+        strokeWidth: strokeWidth + 0.6,
+        glow: 0,
+        fillOpacity: 0.35 * flash,
+        scanlines: false,
+      );
     }
   }
 
-  /// Helper method to draw health bar
-  void renderHealthBar(Canvas canvas) {
-    final healthBarWidth = size.x;
-    final healthBarHeight = 3.0;
-    final healthBarY = -5.0; // Above the component
-
-    final healthBgPaint = Paint()..color = const Color(0xFF333333);
-    canvas.drawRect(
-      Rect.fromLTWH(
-        0,
-        healthBarY,
-        healthBarWidth,
-        healthBarHeight,
-      ),
-      healthBgPaint,
-    );
-
-    final healthPercent = health / maxHealth;
-    final healthPaint = Paint()..color = const Color(0xFF00FF00);
-    canvas.drawRect(
-      Rect.fromLTWH(
-        0,
-        healthBarY,
-        healthBarWidth * healthPercent,
-        healthBarHeight,
-      ),
-      healthPaint,
-    );
+  @override
+  void render(Canvas canvas) {
+    super.render(canvas);
+    _renderStatus(canvas);
   }
 
-  /// Helper method to render freeze effect
-  void renderFreezeEffect(Canvas canvas) {
-    if (!isFrozen) return;
+  /// Health bar and status rings, kept upright however the ship is turned.
+  void _renderStatus(Canvas canvas) {
+    final showBar = showsHealthBar;
+    if (!showBar && !isFrozen && !isBleeding) return;
 
-    // Blue overlay to indicate frozen state
-    final freezePaint = Paint()
-      ..color = const Color(0xFF00FFFF).withValues(alpha: 0.3)
-      ..style = PaintingStyle.fill;
+    canvas.save();
+    canvas.translate(size.x / 2, size.y / 2);
+    canvas.rotate(-angle);
+    final radius = size.x / 2;
 
-    // Draw freeze overlay over the enemy
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, size.x, size.y),
-      freezePaint,
-    );
-
-    // Draw ice crystal border
-    final borderPaint = Paint()
-      ..color = const Color(0xFF00FFFF)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0;
-
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, size.x, size.y),
-      borderPaint,
-    );
-  }
-
-  /// Helper method to render bleed effect
-  void renderBleedEffect(Canvas canvas) {
-    if (!isBleeding) return;
-
-    // Red pulsing border to indicate bleeding
-    final borderPaint = Paint()
-      ..color = const Color(0xFFFF0000).withValues(alpha: 0.7)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0;
-
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, size.x, size.y),
-      borderPaint,
-    );
+    if (isFrozen) {
+      canvas.drawCircle(
+        Offset.zero,
+        radius + 4,
+        _status..color = const Color(0xCC9BE8FF),
+      );
+    }
+    if (isBleeding) {
+      canvas.drawCircle(
+        Offset.zero,
+        radius + 7,
+        _status..color = const Color(0x99FF4D6D),
+      );
+    }
+    if (showBar) {
+      final width = max(size.x, 24.0);
+      final share = (health / maxHealth).clamp(0.0, 1.0);
+      final top = -radius - 12;
+      canvas.drawRect(Rect.fromLTWH(-width / 2, top, width, 3), _barBack);
+      canvas.drawRect(
+        Rect.fromLTWH(-width / 2, top, width * share, 3),
+        _barFill
+          ..color = share > 0.5
+              ? Holo.green
+              : (share > 0.25 ? Holo.gold : Holo.danger),
+      );
+    }
+    canvas.restore();
   }
 }

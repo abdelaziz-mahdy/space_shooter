@@ -27,14 +27,14 @@ class GameScore {
   }
 
   Map<String, dynamic> toJson() => {
-        'score': score,
-        'wave': wave,
-        'kills': kills,
-        'timeAlive': timeAlive,
-        'timestamp': timestamp.toIso8601String(),
-        'upgrades': upgrades, // Map<String, int>
-        'weaponUsed': weaponUsed,
-      };
+    'score': score,
+    'wave': wave,
+    'kills': kills,
+    'timeAlive': timeAlive,
+    'timestamp': timestamp.toIso8601String(),
+    'upgrades': upgrades, // Map<String, int>
+    'weaponUsed': weaponUsed,
+  };
 
   factory GameScore.fromJson(Map<String, dynamic> json) {
     // Handle backward compatibility: old format was List<String>, new is Map<String, int>

@@ -1,84 +1,59 @@
 import 'dart:math';
+
 import 'package:flame/components.dart';
+
+import '../config/balance_config.dart';
+import '../game/game_notice.dart';
 import '../game/space_shooter_game.dart';
+import '../rendering/holographic.dart';
 
-/// Manages the combo/kill streak system
-/// Tracks consecutive kills and provides XP multipliers
+/// Kill streak: every kill within [resetTime] of the last adds one, and a
+/// longer streak earns more XP.
 class ComboManager extends Component with HasGameReference<SpaceShooterGame> {
-  int combo = 0;
-  double timeSinceLastKill = 0;
-  static const double resetTime = 3.0; // Combo resets after 3 seconds
-
-  int highestCombo = 0;
-
-  // Combo milestones
+  static const double resetTime = BalanceConfig.comboResetTime;
   static const List<int> milestones = [10, 25, 50, 100, 200, 500];
+
+  int combo = 0;
+  int highestCombo = 0;
+  double timeSinceLastKill = 0;
 
   @override
   void update(double dt) {
-    super.update(dt);
-
-    if (combo > 0) {
-      timeSinceLastKill += dt;
-      if (timeSinceLastKill >= resetTime) {
-        // Combo broken
-        print('[ComboManager] COMBO BROKEN! Final: $combo');
-        combo = 0;
-        timeSinceLastKill = 0;
-      }
-    }
+    if (combo == 0) return;
+    timeSinceLastKill += dt;
+    if (timeSinceLastKill >= resetTime) combo = 0;
   }
 
-  /// Add a kill to the combo
   void addKill() {
     combo++;
     timeSinceLastKill = 0;
-
-    // Track highest combo
-    if (combo > highestCombo) {
-      highestCombo = combo;
-    }
-
-    // Check for milestones
+    highestCombo = max(highestCombo, combo);
     if (milestones.contains(combo)) {
-      _onMilestoneReached(combo);
+      final bonus = ((getXPMultiplier() - 1) * 100).round();
+      game
+        ..announce(
+          GameNotice(
+            '$combo COMBO',
+            detail: '+$bonus% XP',
+            icon: '🔥',
+            color: Holo.gold,
+          ),
+        )
+        ..effects.ring(
+          game.player.position,
+          game.size.x * 0.25,
+          Holo.gold,
+          life: 0.6,
+          width: 4,
+        );
     }
-
-    // Apply XP multiplier based on combo
-    final multiplier = getXPMultiplier();
-    print('[ComboManager] Combo: $combo | XP Multiplier: ${multiplier.toStringAsFixed(2)}x');
   }
 
-  /// Get XP multiplier based on current combo
-  /// Formula: 1.0 + (combo / 100), no cap
-  double getXPMultiplier() {
-    return 1.0 + (combo / 100.0);
-  }
+  double getXPMultiplier() =>
+      1 +
+      min(combo * BalanceConfig.comboXpPerKill, BalanceConfig.maxComboXpBonus);
 
-  /// Get time remaining until combo resets (0-3 seconds)
-  double getTimeUntilReset() {
-    if (combo == 0) return 0;
-    return max(0, resetTime - timeSinceLastKill);
-  }
-
-  /// Get combo reset progress (0.0 - 1.0)
-  double getResetProgress() {
-    if (combo == 0) return 0;
-    return getTimeUntilReset() / resetTime;
-  }
-
-  /// Called when a combo milestone is reached
-  void _onMilestoneReached(int milestone) {
-    print('[ComboManager] 🎯 COMBO MILESTONE REACHED: $milestone');
-
-    // Could trigger visual/audio feedback here
-    // For now, just log it
-  }
-
-  /// Reset combo (used when player dies or game restarts)
-  void reset() {
-    combo = 0;
-    timeSinceLastKill = 0;
-    highestCombo = 0;
-  }
+  /// Share of the reset time left: 1 right after a kill, 0 when it runs out.
+  double getResetProgress() =>
+      combo == 0 ? 0 : max(0, 1 - timeSinceLastKill / resetTime);
 }

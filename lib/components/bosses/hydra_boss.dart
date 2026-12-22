@@ -1,535 +1,197 @@
 import 'dart:math';
 import 'dart:ui';
+
 import 'package:flame/collisions.dart';
 import 'package:flame/components.dart';
-import '../../utils/position_util.dart';
+
+import '../../config/enemy_catalog.dart';
 import '../../factories/enemy_factory.dart';
-import '../../config/enemy_spawn_config.dart';
-import '../../config/balance_config.dart';
-import '../../game/space_shooter_game.dart';
-import '../enemies/base_enemy.dart';
-import '../player_ship.dart';
-import '../enemy_bullet.dart';
-import '../damage_number.dart';
+import '../../rendering/holographic.dart';
+import '../../utils/every.dart';
+import '../enemies/enemy_guns.dart';
+import '../enemies/enemy_part.dart';
+import 'boss.dart';
 
-/// The Hydra Boss - Wave 45
-/// - Central hexagon (70x70) + 3 orbiting cores (35x35 each)
-/// - Dark purple (#4B0082) center, violet (#8A2BE2) cores
-/// - Central: 300 + (wave * 50) HP
-/// - Each core: 150 + (wave * 25) HP
-/// - Speed: 42 + (wave * 0.8)
-/// - Contact damage: 35 (central), 25 (cores)
-/// - Loot: 50
-///
-/// Mechanics:
-/// - Central core moves toward player
-/// - 3 cores orbit around center (120° apart, 150-250px radius)
-/// - Each core fires independently
-/// - Central core invulnerable while ANY core is alive
-/// - Must destroy all 3 cores for 20s damage window on central
-/// - After 20s, cores regenerate (one every 5s) at 75% health
-/// - Cores can be destroyed in any order
-class HydraBoss extends BaseEnemy {
-  static const String ID = 'hydra_boss';
-
-  // Core constants
-  static const int totalCores = 3;
-  static const double coreMinOrbitRadius = 150.0;
-  static const double coreMaxOrbitRadius = 250.0;
-  static const double coreOrbitSpeed = 1.0; // radians per second
-  static const double coreFireInterval = 1.2;
-
-  // Vulnerability window constants
-  static const double vulnerabilityDuration = 20.0;
-  static const double coreRegenInterval = 5.0;
-
-  // State tracking
-  final List<_HydraCore> cores = [];
-  bool isVulnerable = false;
-  double vulnerabilityTimer = 0;
-  double coreRegenTimer = 0;
-  int coresDestroyed = 0;
-  double orbitAngle = 0;
-  bool _coresInitialized = false; // Prevent vulnerability check until cores are ready
-
+/// Cannot be hurt while any of its three heads lives. With all of them gone it
+/// is open to attack for a while, then the heads grow back one by one.
+class HydraBoss extends Boss {
   HydraBoss({
-    required Vector2 position,
-    required PlayerShip player,
-    required int wave,
+    required super.position,
+    required super.player,
+    required super.wave,
     double scale = 1.0,
   }) : super(
-          position: position,
-          player: player,
-          wave: wave,
-          health: 300 + (wave * 50),
-          speed: 42 + (wave * 0.8),
-          lootValue: 50,
-          color: const Color(0xFF4B0082), // Dark purple
-          size: Vector2(70, 70) * scale,
-          contactDamage: 35.0,
-        );
+         health: 300 + wave * 50,
+         speed: 42 + wave * 0.8,
+         lootValue: 50,
+         color: Holo.purple,
+         size: Vector2.all(76) * scale,
+         contactDamage: 35,
+       );
+
+  static const String ID = 'hydra_boss';
+  static const int headCount = 3;
+  static const double openTime = 15;
+  static const double regrownHealth = 0.75;
+
+  /// Heads by slot; a missing head is null.
+  final List<_HydraHead?> _heads = List.filled(headCount, null);
+  final Every _regrow = Every(5);
+  double _openLeft = 0;
+
+  bool get isOpen => _openLeft > 0;
+  int get headsAlive => _heads.where((head) => head != null).length;
 
   @override
-  Future<void> onLoad() async {
-    await super.onLoad();
-  }
+  Future<void> addHitbox() async => addPolygonHitbox(6);
 
   @override
   void onMount() {
     super.onMount();
-
-    // Spawn cores after the boss is fully mounted and positioned
-    _spawnAllCores();
-
-    // Mark cores as initialized in next microtask to ensure all cores have started mounting
-    Future.microtask(() {
-      _coresInitialized = true;
-    });
-  }
-
-  @override
-  Future<void> addHitbox() async {
-    // Hexagon hitbox
-    final points = <Vector2>[];
-    final centerX = size.x / 2;
-    final centerY = size.y / 2;
-    final radius = size.x / 2;
-
-    for (int i = 0; i < 6; i++) {
-      final angle = (i * pi / 3) - pi / 2;
-      points.add(Vector2(
-        centerX + cos(angle) * radius,
-        centerY + sin(angle) * radius,
-      ));
+    for (int slot = 0; slot < headCount; slot++) {
+      _grow(slot, 1);
     }
-
-    add(PolygonHitbox(points));
   }
 
-  int get aliveCoresCount {
-    // Pure getter - count alive cores without side effects
-    // Dead cores are cleaned up in updateMovement() once per frame
-    return cores.where((core) => !core.isRemoved).length;
+  void _grow(int slot, double healthShare) =>
+      game.world.add(_heads[slot] = _HydraHead(this, slot, healthShare));
+
+  void _loseHead(int slot) {
+    _heads[slot] = null;
+    if (headsAlive > 0) return;
+    _openLeft = openTime;
+    game.effects.word(position, 'EXPOSED', color: Holo.gold, size: 22);
   }
 
   @override
-  bool get isTargetable => aliveCoresCount == 0; // Only targetable when all cores destroyed
+  bool get isTargetable => headsAlive == 0;
 
   @override
-  double modifyIncomingDamage(double damage) {
-    // Invulnerable while any core is alive
-    if (aliveCoresCount > 0) {
-      return 0.0;
-    }
-
-    // Vulnerable after all cores destroyed
-    return damage;
-  }
+  double modifyIncomingDamage(double damage) => headsAlive > 0 ? 0 : damage;
 
   @override
   void updateMovement(double dt) {
-    // Clean up dead cores once per update (to keep aliveCoresCount getter pure)
-    cores.removeWhere((core) => core.isRemoved);
-
-    // Update orbit angle
-    orbitAngle += coreOrbitSpeed * dt;
-    if (orbitAngle > 2 * pi) {
-      orbitAngle -= 2 * pi;
+    if (isOpen) {
+      _openLeft -= dt;
+    } else {
+      final missing = _heads.indexOf(null);
+      if (missing >= 0 && _regrow.tick(dt)) _grow(missing, regrownHealth);
     }
-
-    // Check if all cores destroyed (only after cores are initialized)
-    if (_coresInitialized && aliveCoresCount == 0 && !isVulnerable) {
-      _startVulnerabilityWindow();
-    }
-
-    // Handle vulnerability window
-    if (isVulnerable) {
-      vulnerabilityTimer += dt;
-
-      if (vulnerabilityTimer >= vulnerabilityDuration) {
-        // End vulnerability, start regenerating cores
-        isVulnerable = false;
-        vulnerabilityTimer = 0;
-        coresDestroyed = 0;
-      }
-    }
-
-    // Handle core regeneration
-    if (!isVulnerable && aliveCoresCount < totalCores) {
-      coreRegenTimer += dt;
-
-      if (coreRegenTimer >= coreRegenInterval) {
-        _regenerateCore();
-        coreRegenTimer = 0;
-      }
-    }
-
-    // Move toward player
-    final directionToPlayer = PositionUtil.getDirectionTo(this, player);
-    position += directionToPlayer * getEffectiveSpeed() * dt;
-
-    // Face player
-    angle = atan2(directionToPlayer.y, directionToPlayer.x);
-  }
-
-  void _startVulnerabilityWindow() {
-    isVulnerable = true;
-    vulnerabilityTimer = 0;
-  }
-
-  @override
-  void onCollisionStart(
-    Set<Vector2> intersectionPoints,
-    PositionComponent other,
-  ) {
-    // Ignore collisions with own cores (they orbit around us)
-    if (other is _HydraCore) {
-      return;
-    }
-
-    // Ignore collisions with enemy bullets (we're an enemy)
-    if (other is EnemyBullet) {
-      return;
-    }
-
-    super.onCollisionStart(intersectionPoints, other);
-  }
-
-  @override
-  void onDeath() {
-    // Clean up any remaining cores when boss dies
-    for (final core in cores) {
-      if (core.isMounted) {
-        core.removeFromParent();
-      }
-    }
-    cores.clear();
-  }
-
-  void _spawnAllCores() {
-    for (int i = 0; i < totalCores; i++) {
-      _spawnCore(i, 1.0);
-    }
-  }
-
-  void _spawnCore(int index, double healthPercent) {
-    // Calculate initial orbital position (relative to parent)
-    final baseAngle = (index * 2 * pi / HydraBoss.totalCores);
-    final angle = baseAngle + orbitAngle;
-    final orbitRadius = HydraBoss.coreMinOrbitRadius;
-
-    // CRITICAL: Position RELATIVE to parent (boss center at 0,0)
-    final initialPos = Vector2(
-      cos(angle) * orbitRadius,
-      sin(angle) * orbitRadius,
-    );
-
-    final core = _HydraCore(
-      parent: this,
-      coreIndex: index,
-      healthPercent: healthPercent,
-      initialPosition: initialPos,
-    );
-
-    cores.add(core);
-    // CRITICAL: Add as CHILD of boss, not to world!
-    // This makes the core position relative to boss, and hitbox follows automatically
-    add(core);
-  }
-
-  void _regenerateCore() {
-    final coresAlive = aliveCoresCount;
-    if (coresAlive >= totalCores) return;
-
-    // Find which core index is missing
-    final existingIndices = cores.map((c) => c.coreIndex).toSet();
-    for (int i = 0; i < totalCores; i++) {
-      if (!existingIndices.contains(i)) {
-        _spawnCore(i, 0.75); // Regenerate at 75% health
-        break;
-      }
-    }
+    moveAlong(toPlayer, dt);
+    faceToward(toPlayer);
   }
 
   @override
   void renderShape(Canvas canvas) {
-    final centerX = size.x / 2;
-    final centerY = size.y / 2;
-
-    // Draw hexagon
-    final path = Path();
-    final radius = size.x / 2;
-
-    for (int i = 0; i < 6; i++) {
-      final angle = (i * pi / 3) - pi / 2;
-      final x = centerX + cos(angle) * radius;
-      final y = centerY + sin(angle) * radius;
-
-      if (i == 0) {
-        path.moveTo(x, y);
-      } else {
-        path.lineTo(x, y);
-      }
-    }
-    path.close();
-
-    // Fill with dark purple
-    final fillPaint = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill;
-    canvas.drawPath(path, fillPaint);
-
-    // Draw outline
-    final strokePaint = Paint()
-      ..color = const Color(0xFF2F004F)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3;
-    canvas.drawPath(path, strokePaint);
-
-    // Draw vulnerability indicator
-    if (isVulnerable) {
-      final vulnPaint = Paint()
-        ..color = const Color(0xFFFF0000).withValues(alpha: 0.6)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4;
-
-      canvas.drawPath(path, vulnPaint);
-
-      // Draw timer arc
-      final timerProgress = vulnerabilityTimer / vulnerabilityDuration;
-      final timerPaint = Paint()
-        ..color = const Color(0xFFFFFF00)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3;
-
-      canvas.drawArc(
-        Rect.fromCircle(center: Offset(centerX, centerY), radius: radius + 8),
-        -pi / 2,
-        2 * pi * timerProgress,
-        false,
-        timerPaint,
+    drawReticle(canvas);
+    // Necks. The canvas is turned with the hull, the heads are in the world.
+    for (final head in _heads) {
+      if (head == null) continue;
+      final to = (head.position - position)..rotate(-angle);
+      Holo.drawLine(
+        canvas,
+        middle,
+        middle + Offset(to.x, to.y),
+        color: Holo.purple,
+        width: 3,
+        opacity: 0.35,
       );
     }
-
-    // Draw invulnerability shield if cores are alive
-    if (aliveCoresCount > 0) {
-      final shieldPaint = Paint()
-        ..color = const Color(0xFF8A2BE2).withValues(alpha: 0.3)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3;
-
-      canvas.drawCircle(
-        Offset(centerX, centerY),
-        radius + 5,
-        shieldPaint,
-      );
-    }
-
-    // Draw boss indicator (red outline)
-    final bossPaint = Paint()
-      ..color = const Color(0xFFFF0000)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3;
-
-    canvas.drawCircle(
-      Offset(centerX, centerY),
-      radius + 12,
-      bossPaint,
+    drawBody(
+      canvas,
+      isOpen ? 'hydra_open' : ID,
+      () => Holo.polygonPath(size, 6),
+      tint: isOpen ? Holo.danger : color,
+      strokeWidth: 2.2,
     );
-
-    // Draw status effects and health bar
-    renderFreezeEffect(canvas);
-    renderBleedEffect(canvas);
-    renderHealthBar(canvas);
+    Holo.drawOrb(
+      canvas,
+      middle,
+      radius * (isOpen ? 0.3 : 0.16),
+      isOpen ? Holo.danger : Holo.purple,
+    );
+    if (isOpen) drawTimer(canvas, _openLeft / openTime, Holo.gold);
   }
 
-  // Factory registration methods
-  static void registerFactory() {
-    EnemyFactory.register(ID, (player, wave, spawnPos, scale) {
-      return HydraBoss(
-        position: spawnPos,
-        player: player,
-        wave: wave,
-        scale: scale,
-      );
-    });
-  }
-
-  static double getSpawnWeight(int wave) {
-    // Boss spawns at wave 45 only (for unique boss rotation)
-    // After wave 50, available in boss pool for multi-boss waves
-    if (wave == 45) return 100.0;
-    return 0.0;
-  }
-
-  static void init() {
-    registerFactory();
-    EnemySpawnConfig.registerSpawnWeight(ID, getSpawnWeight);
-  }
+  static void init() => EnemyFactory.register(
+    const BossInfo(
+      id: ID,
+      name: 'Hydra',
+      title: 'Three Heads, One Heart',
+      description: 'Its heart cannot be hurt while any head is alive.',
+      tip: 'Take out all three heads quickly, then hit the heart.',
+      color: Holo.purple,
+      waves: [45],
+    ),
+    (player, wave, position, scale) =>
+        HydraBoss(position: position, player: player, wave: wave, scale: scale),
+  );
 }
 
-/// Orbiting core component for the Hydra Boss
-class _HydraCore extends BaseEnemy {
-  final HydraBoss parent;
-  final int coreIndex;
+/// Orbiting head; fires at the player on its own.
+class _HydraHead extends EnemyPart with EnemyGuns {
+  _HydraHead(this._hydra, this._slot, double healthShare)
+    : super(
+        owner: _hydra,
+        position: _hydra.position.clone(),
+        health: (150 + _hydra.wave * 25) * healthShare,
+        color: Holo.purple,
+        size: Vector2.all(_hydra.size.x * 0.5),
+        contactDamage: 25,
+      );
 
-  double fireTimer = 0;
+  static const Shot _bolt = Shot(
+    damage: 18,
+    speed: 160,
+    life: 4,
+    color: Holo.purple,
+  );
 
-  _HydraCore({
-    required this.parent,
-    required this.coreIndex,
-    required double healthPercent,
-    Vector2? initialPosition, // Allow setting initial position
-  }) : super(
-          position: initialPosition ?? Vector2.zero(), // Use provided position or zero
-          player: parent.player,
-          wave: parent.wave,
-          health: (150 + (parent.wave * 25)) * healthPercent,
-          speed: 0, // Cores don't move independently
-          lootValue: 0, // No loot from individual cores
-          color: const Color(0xFF8A2BE2), // Violet
-          size: Vector2(35, 35),
-          contactDamage: 25.0,
-        );
-
-  @override
-  Future<void> addHitbox() async {
-    // Use CircleHitbox with radius relative to component size
-    add(CircleHitbox(radius: size.x * 0.5)); // Full body - undersized (0.45) hitbox made homing shots circle the core
-  }
+  final HydraBoss _hydra;
+  final int _slot;
+  double _reach = 0;
+  late final Every _fire = Every(1.4, firstIn: 0.8 + _slot * 0.45);
 
   @override
-  void onCollisionStart(
-    Set<Vector2> intersectionPoints,
-    PositionComponent other,
-  ) {
-    // Ignore collisions with enemy bullets (cores are enemies, shouldn't take friendly fire)
-    if (other is EnemyBullet) {
-      return;
-    }
+  Future<void> addHitbox() async => add(CircleHitbox());
 
-    // Ignore collisions with parent boss (part of the same entity)
-    if (other is HydraBoss) {
-      return;
-    }
-
-    super.onCollisionStart(intersectionPoints, other);
-  }
+  @override
+  void onDeath() => _hydra._loseHead(_slot);
 
   @override
   void updateMovement(double dt) {
-    // Update position to orbit around parent (cores are children of boss now)
-    final baseAngle = (coreIndex * 2 * pi / HydraBoss.totalCores);
-    final angle = baseAngle + parent.orbitAngle;
-
-    // Vary orbit radius slightly for visual interest
-    final radiusVariation = sin(parent.orbitAngle * 2) * 50;
-    final orbitRadius = HydraBoss.coreMinOrbitRadius + radiusVariation;
-
-    // CRITICAL: Position is now RELATIVE to parent (since cores are children)
-    // No need to add parent.position - that's handled automatically by Flame!
-    position = Vector2(
-      cos(angle) * orbitRadius,
-      sin(angle) * orbitRadius,
-    );
-
-    // Fire bullets
-    fireTimer += dt;
-    if (fireTimer >= HydraBoss.coreFireInterval) {
-      _fireBullet();
-      fireTimer = 0;
-    }
-  }
-
-  void _fireBullet() {
-    // Fire toward player (use absolutePosition since cores are children of boss)
-    final coreWorldPos = absolutePosition;
-    final directionToPlayer = (player.position - coreWorldPos).normalized();
-
-    final bullet = EnemyBullet(
-      position: coreWorldPos.clone(),
-      direction: directionToPlayer,
-      damage: 18.0,
-      speed: 160.0,
-    );
-
-    game.world.add(bullet);
-  }
-
-  @override
-  void takeDamage(double damage, {bool isCrit = false, bool showDamageNumber = true}) {
-    // ALWAYS show damage numbers for cores (disable rate limiting)
-    // This helps players see hits more clearly
-    final actualDamage = modifyIncomingDamage(damage);
-    health -= actualDamage;
-
-    if (showDamageNumber && actualDamage > 0) {
-      final damageNumber = DamageNumber(
-        position: absolutePosition.clone(), // Use absolute position for world-space damage number
-        damage: actualDamage,
-        isCrit: isCrit,
-      );
-      game.world.add(damageNumber);
-    }
-
-    // Apply bleed effect if player has bleed damage
-    if (player.bleedDamage > 0) {
-      // Scale bleed damage with current wave (1 + 0.3 per wave after wave 1)
-      final waveMultiplier = 1.0 + ((game.enemyManager.getCurrentWave() - 1) * BalanceConfig.bleedDamageWaveMultiplier);
-      final scaledBleedDamage = player.bleedDamage * waveMultiplier;
-      applyBleed(scaledBleedDamage);
-    }
-
-    if (health <= 0) {
-      die();
-    }
-  }
-
-  @override
-  void die() {
-    // Prevent double-death
-    if (isDying) return;
-    isDying = true;
-
-    // Don't drop loot (parent boss handles loot)
-    // Don't increment kill count (parent boss is the real enemy)
-    // Just remove the core
-    removeFromParent();
+    _reach = min(1, _reach + dt * 1.5);
+    final turn = _hydra.clock;
+    final a = _slot * 2 * pi / HydraBoss.headCount + turn;
+    final distance = _hydra.size.x * (2.1 + 0.6 * sin(turn * 2)) * _reach;
+    position
+      ..setValues(cos(a), sin(a))
+      ..scale(distance)
+      ..add(_hydra.position);
+    faceToward(toPlayer);
+    if (_fire.tick(dt)) shoot(_bolt, toPlayer);
   }
 
   @override
   void renderShape(Canvas canvas) {
-    final centerX = size.x / 2;
-    final centerY = size.y / 2;
-    final radius = size.x / 2;
-
-    // Draw core body
-    final corePaint = Paint()
-      ..color = color // Use color from BaseEnemy
-      ..style = PaintingStyle.fill;
-
-    canvas.drawCircle(
-      Offset(centerX, centerY),
-      radius,
-      corePaint,
+    final w = size.x, h = size.y;
+    drawBody(
+      canvas,
+      'hydra_head',
+      () => Path()
+        ..moveTo(w * 0.5, 0)
+        ..lineTo(w, h * 0.55)
+        ..lineTo(w * 0.72, h)
+        ..lineTo(w * 0.28, h)
+        ..lineTo(0, h * 0.55)
+        ..close(),
+      strokeWidth: 2,
     );
-
-    // Draw energy glow
-    final glowPaint = Paint()
-      ..color = const Color(0xFF9370DB).withValues(alpha: 0.6)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
-
-    canvas.drawCircle(
-      Offset(centerX, centerY),
-      radius + 3,
-      glowPaint,
+    Holo.drawOrb(
+      canvas,
+      Offset(w * 0.5, h * 0.45),
+      3 + 2 * _fire.progress,
+      Holo.danger,
     );
-
-    // Draw status effects and health bar (provided by BaseEnemy)
-    renderFreezeEffect(canvas);
-    renderBleedEffect(canvas);
-    renderHealthBar(canvas);
   }
 }
